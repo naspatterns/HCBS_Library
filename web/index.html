@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HCBS Online Library</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>HCBS Online Library</h1>
+  <p class="sub">호남불교문화연구소 공동 자료 검색</p>
+</header>
+
+<main>
+  <section class="mode-tabs" role="tablist">
+    <button class="mode-tab active" data-mode="meta" role="tab">메타데이터 검색</button>
+    <button class="mode-tab" data-mode="body" role="tab">본문 검색</button>
+  </section>
+
+  <section class="search-bar">
+    <input id="q" type="search" placeholder="제목 · 저자 · 파일명…" autofocus>
+    <button id="go">검색</button>
+  </section>
+  <p class="mode-hint" id="mode-hint">제목, 저자, 파일명에서 검색합니다.</p>
+
+  <section class="filters">
+    <label>폴더
+      <select id="folder"><option value="">전체</option></select>
+    </label>
+    <label>년도
+      <input id="year-from" type="number" placeholder="부터" min="1800" max="2100">
+      <input id="year-to" type="number" placeholder="까지" min="1800" max="2100">
+    </label>
+  </section>
+
+  <section id="status" class="status">DB 로딩 중…</section>
+
+  <section id="results" class="results"></section>
+</main>
+
+<footer>
+  <small>HCBS Library · static site · powered by sql.js</small>
+</footer>
+
+<script src="lib/sql-wasm.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

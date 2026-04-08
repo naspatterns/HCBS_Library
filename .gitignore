@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# OCR agent output (sidecar는 catalog.sqlite에 이미 합쳐지므로 push 불필요)
+data/ocr_text/
+data/ocr_agent.console.log
+data/ocr_agent.log
+
+# OS / editor
+.DS_Store
+*.tmp
+*.swp
+
+# Claude Code 작업용
+.claude/
+
+# 배포 전 임시
+/tmp/
