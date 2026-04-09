@@ -105,9 +105,12 @@ function runSearch() {
       where.push("body_lower LIKE :q ESCAPE '\\'");
     } else {
       where.push(`(
-        lower(title)    LIKE :q ESCAPE '\\' OR
-        lower(authors)  LIKE :q ESCAPE '\\' OR
-        lower(filename) LIKE :q ESCAPE '\\'
+        lower(title)     LIKE :q ESCAPE '\\' OR
+        lower(authors)   LIKE :q ESCAPE '\\' OR
+        lower(filename)  LIKE :q ESCAPE '\\' OR
+        lower(coalesce(journal,''))   LIKE :q ESCAPE '\\' OR
+        lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR
+        lower(coalesce(keywords,''))  LIKE :q ESCAPE '\\'
       )`);
     }
     params[":q"] = like;
@@ -127,7 +130,8 @@ function runSearch() {
 
   const sql = `
     SELECT id, drive_id, title, authors, year, folder,
-           relpath, size, body
+           relpath, size, body,
+           publisher, place, journal, keywords
     FROM documents
     WHERE ${where.join(" AND ")}
     ORDER BY year DESC NULLS LAST, title COLLATE NOCASE
@@ -170,6 +174,10 @@ function renderResults(rows, q) {
 
     const snippetHtml = (q && mode === "body") ? buildSnippet(r.body, q) : "";
 
+    const journalLine = [r.journal, r.publisher, r.place]
+      .filter(Boolean).map(escapeHtml).join(" · ");
+    const kwLine = r.keywords ? escapeHtml(r.keywords) : "";
+
     card.innerHTML = `
       <h3 class="title">${escapeHtml(title)}</h3>
       <div class="meta">
@@ -178,6 +186,8 @@ function renderResults(rows, q) {
         ${r.year ? r.year + " · " : ""}
         ${sizeMb}
       </div>
+      ${journalLine ? `<div class="meta-extra">${journalLine}</div>` : ""}
+      ${kwLine ? `<div class="keywords">${kwLine}</div>` : ""}
       ${snippetHtml ? `<div class="snippet">${snippetHtml}</div>` : ""}
       <div class="actions">${linkOpen}</div>
     `;

@@ -187,7 +187,11 @@ CREATE TABLE IF NOT EXISTS documents (
     indexed_at  INTEGER,
     is_deleted  INTEGER DEFAULT 0,
     body        TEXT,                -- extracted full text (truncated)
-    body_lower  TEXT                 -- lowercased copy for case-insensitive LIKE
+    body_lower  TEXT,                -- lowercased copy for case-insensitive LIKE
+    publisher   TEXT,
+    place       TEXT,                -- publisher location
+    journal     TEXT,                -- journal / container title
+    keywords    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder);
@@ -211,6 +215,12 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.executescript(SCHEMA)
+    # Migrate: add columns if they don't exist yet (for existing DBs)
+    existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
+    for col, ctype in [("publisher", "TEXT"), ("place", "TEXT"),
+                       ("journal", "TEXT"), ("keywords", "TEXT")]:
+        if col not in existing_cols:
+            conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {ctype}")
     conn.commit()
     return conn
 
@@ -284,6 +294,10 @@ def read_sidecar(text_root: Path, drive_id: str, max_body_chars: int) -> Optiona
         "engine": header.get("engine", ""),
         "pages": pages,
         "doi": header.get("doi", ""),
+        "publisher": header.get("publisher", ""),
+        "place": header.get("place", ""),
+        "journal": header.get("journal", ""),
+        "keywords": header.get("keywords", ""),
     }
 
 
@@ -359,8 +373,9 @@ def upsert_document(
         INSERT INTO documents
             (id, drive_id, path, filename, folder, relpath,
              title, authors, year, size, mtime, indexed_at, is_deleted,
-             body, body_lower)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+             body, body_lower,
+             publisher, place, journal, keywords)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             drive_id=excluded.drive_id,
             path=excluded.path,
@@ -375,7 +390,11 @@ def upsert_document(
             indexed_at=excluded.indexed_at,
             is_deleted=0,
             body=excluded.body,
-            body_lower=excluded.body_lower
+            body_lower=excluded.body_lower,
+            publisher=excluded.publisher,
+            place=excluded.place,
+            journal=excluded.journal,
+            keywords=excluded.keywords
         """,
         (
             key,
@@ -392,6 +411,10 @@ def upsert_document(
             now,
             body,
             body_lower,
+            meta.get("publisher", ""),
+            meta.get("place", ""),
+            meta.get("journal", ""),
+            meta.get("keywords", ""),
         ),
     )
 
@@ -483,6 +506,10 @@ def main() -> int:
                     "title": sidecar["title"] or Path(job.path.name).stem,
                     "authors": sidecar["authors"] or "",
                     "year": sidecar["year"],
+                    "publisher": sidecar.get("publisher", ""),
+                    "place": sidecar.get("place", ""),
+                    "journal": sidecar.get("journal", ""),
+                    "keywords": sidecar.get("keywords", ""),
                 }
                 body = sidecar["body"] or ""
             else:

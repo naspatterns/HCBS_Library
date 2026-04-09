@@ -63,6 +63,12 @@ main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
   display: inline-block; background: #eee; padding: 0 0.4rem;
   border-radius: 3px; margin-right: 0.4rem;
 }
+.card .meta-extra {
+  font-size: 0.8rem; color: #555; margin-bottom: 0.2rem; font-style: italic;
+}
+.card .keywords {
+  font-size: 0.75rem; color: #888; margin-bottom: 0.3rem;
+}
 .card .snippet {
   font-size: 0.85rem; color: #333; line-height: 1.5;
   background: #fafaf7; padding: 0.5rem 0.7rem; border-radius: 4px;

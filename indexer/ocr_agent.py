@@ -68,7 +68,8 @@ STATUS_EMPTY = "EMPTY"  # extraction succeeded but produced 0 text
 TSV_COLUMNS = [
     "drive_id", "relpath", "folder", "filename",
     "size_mb", "pages", "chars",
-    "title", "authors", "year", "doi", "lang",
+    "title", "authors", "year", "doi",
+    "publisher", "place", "journal", "keywords", "lang",
     "status", "engine",
     "started_at", "completed_at", "duration_sec", "error",
 ]
@@ -216,14 +217,88 @@ def _ocrmypdf_engine_string() -> str:
 
 # ---- metadata heuristics ----------------------------------------------------
 
+# Regex to split filenames like "Olivelle_2006_Between_the_Empires_PtII.pdf"
+# or "Renou(1963)EVP 11.pdf" into (author_hint, year, title_fragment).
+_FN_AUTHOR_RE = re.compile(
+    r"^([A-Za-zÀ-ž\u3000-\u9fff\uac00-\ud7af]+)"  # leading author-like token
+)
+_FN_TITLE_RE = re.compile(
+    r"[\(\)_\- ]*\d{4}[\(\)_\- ]*(.*)"  # everything after the year
+)
+
+
+def parse_filename(filename: str) -> dict:
+    """Extract author_hint, year, title_fragment from a filename."""
+    stem = Path(filename).stem
+    # Clean underscores/hyphens to spaces for readability
+    cleaned = re.sub(r"[_]+", " ", stem).strip()
+
+    result = {"author": "", "year": None, "title_fragment": "", "cleaned": cleaned}
+
+    # Extract year (use cleaned version where _ is replaced with space)
+    ym = YEAR_RE.search(cleaned)
+    if ym:
+        try:
+            y = int(ym.group(1))
+            if 1500 <= y <= datetime.now().year + 1:
+                result["year"] = y
+        except ValueError:
+            pass
+
+    # Extract author hint (first token before year or parenthesis)
+    am = _FN_AUTHOR_RE.match(cleaned)
+    if am:
+        result["author"] = am.group(1)
+
+    # Extract title fragment (everything after year)
+    tm = _FN_TITLE_RE.search(cleaned)
+    if tm:
+        frag = tm.group(1).strip(" _-()[]")
+        # Replace remaining underscores/hyphens with spaces
+        frag = re.sub(r"[_\-]+", " ", frag).strip()
+        if len(frag) >= 4:
+            result["title_fragment"] = frag
+
+    return result
+
+
+def _is_junk_title(line: str) -> bool:
+    """Return True if a candidate title line looks like OCR noise or boilerplate."""
+    if not line or len(line) < 5:
+        return True
+    # Mostly digits, punctuation, or whitespace
+    alnum = sum(1 for c in line if c.isalnum())
+    if alnum < len(line) * 0.4:
+        return True
+    # Common boilerplate patterns
+    lower = line.lower()
+    for pat in ("this is a digital copy", "google", "copyright", "all rights reserved",
+                "table of contents", "licensed under", "downloaded from"):
+        if pat in lower:
+            return True
+    return False
+
+
 def heuristic_title(body: str, filename: str) -> str:
-    if not body:
-        return Path(filename).stem
-    for raw in body.splitlines():
-        line = raw.strip()
-        if len(line) >= 8 and not line.isdigit():
-            return line[:200]
-    return Path(filename).stem
+    """Pick the best title from body text or filename."""
+    fn_info = parse_filename(filename)
+
+    # Try body: first non-junk line of 8+ chars
+    body_title = ""
+    if body:
+        for raw in body.splitlines()[:30]:
+            line = raw.strip()
+            if len(line) >= 8 and not line.isdigit() and not _is_junk_title(line):
+                body_title = line[:200]
+                break
+
+    # If body title looks like garbage (very short alnum, or mostly OCR noise)
+    # prefer the cleaned filename
+    if body_title and not _is_junk_title(body_title):
+        return body_title
+
+    # Fallback: filename cleaned up
+    return fn_info["cleaned"] or Path(filename).stem
 
 
 def heuristic_year(body: str, filename: str) -> Optional[int]:
@@ -298,6 +373,10 @@ def crossref_lookup(
         "title": " ".join(it.get("title") or [])[:300],
         "year": None,
         "authors": "",
+        "publisher": (it.get("publisher") or "")[:200],
+        "place": "",
+        "journal": "",
+        "keywords": "",
     }
     issued = (it.get("issued") or {}).get("date-parts") or []
     if issued and issued[0]:
@@ -310,6 +389,15 @@ def crossref_lookup(
         f"{(a.get('given') or '').strip()} {(a.get('family') or '').strip()}".strip()
         for a in auths
     )[:300]
+    # Journal / container title
+    container = it.get("container-title") or []
+    if container:
+        out["journal"] = container[0][:200]
+    # Publisher location (Crossref stores this sparsely)
+    out["place"] = (it.get("publisher-location") or "")[:200]
+    # Subject keywords (Crossref "subject" field)
+    subjects = it.get("subject") or []
+    out["keywords"] = "; ".join(subjects)[:300]
     return out
 
 
@@ -473,31 +561,92 @@ def process_one(args: tuple) -> dict:
         status = STATUS_TEXT_PDF if is_text_pdf else STATUS_OCR_DONE
 
     # Metadata heuristics
+    fn_info = parse_filename(job.path.name)
     title = heuristic_title(body, job.path.name)
     year = heuristic_year(body, job.path.name)
     doi = heuristic_doi(body)
     lang_hint = detect_lang_simple(body)
 
-    # Crossref enrichment (best-effort)
+    # Crossref enrichment (best-effort, two-pass strategy)
+    #   Pass 1: query with filename-derived author + title fragment (often more
+    #           reliable than OCR body, especially for scanned PDFs).
+    #   Pass 2: query with body-derived title (only if pass 1 missed).
     authors = ""
+    publisher = ""
+    place = ""
+    journal = ""
+    keywords = ""
+    cr_email = cfg.get("crossref_email", "") or ""
+
+    def _crossref_plausible(cr: dict, query: str, year_hint: Optional[int]) -> bool:
+        """Check if the Crossref result plausibly matches our file."""
+        cr_title = (cr.get("title") or "").lower()
+        query_words = set(re.findall(r"[a-zA-Z\u00c0-\u024f]{3,}", query.lower()))
+        cr_words = set(re.findall(r"[a-zA-Z\u00c0-\u024f]{3,}", cr_title))
+        if not query_words:
+            return False
+        # At least 30% of query words should appear in Crossref title
+        overlap = len(query_words & cr_words) / len(query_words)
+        if overlap < 0.3:
+            return False
+        # If we have a year hint, Crossref year should be within ±2
+        if year_hint and cr.get("year"):
+            if abs(cr["year"] - year_hint) > 2:
+                return False
+        return True
+
+    def _apply_crossref(cr: Optional[dict], query: str = "", year_hint: Optional[int] = None) -> bool:
+        """Apply Crossref result if plausible; return True if useful."""
+        nonlocal title, year, doi, authors, publisher, place, journal, keywords
+        if not cr:
+            return False
+        if not _crossref_plausible(cr, query, year_hint):
+            return False
+        if cr.get("doi"):
+            doi = cr["doi"]
+        if cr.get("title") and len(cr["title"]) > 8:
+            title = cr["title"]
+        if cr.get("year"):
+            year = cr["year"]
+        if cr.get("authors"):
+            authors = cr["authors"]
+        if cr.get("publisher"):
+            publisher = cr["publisher"]
+        if cr.get("place"):
+            place = cr["place"]
+        if cr.get("journal"):
+            journal = cr["journal"]
+        if cr.get("keywords"):
+            keywords = cr["keywords"]
+        return bool(cr.get("title"))
+
     if cfg.get("crossref_enabled", False) and chars > 0:
+        found = False
+        # Pass 1: filename-based (author + title fragment or cleaned filename)
         try:
-            cr = crossref_lookup(
-                title=title,
-                author_hint="",
-                email=cfg.get("crossref_email", "") or "",
-            )
-            if cr:
-                if cr.get("doi"):
-                    doi = cr["doi"]
-                if cr.get("title") and len(cr["title"]) >= len(title):
-                    title = cr["title"]
-                if cr.get("year"):
-                    year = cr["year"]
-                if cr.get("authors"):
-                    authors = cr["authors"]
+            fn_query = fn_info.get("title_fragment") or fn_info.get("cleaned", "")
+            fn_author = fn_info.get("author", "")
+            fn_year = fn_info.get("year")
+            if len(fn_query) >= 8:
+                cr = crossref_lookup(title=fn_query, author_hint=fn_author, email=cr_email)
+                found = _apply_crossref(cr, query=fn_query, year_hint=fn_year)
         except Exception:
             pass
+        # Pass 2: body-derived title (only if pass 1 didn't find a title)
+        if not found:
+            try:
+                body_title = ""
+                if body:
+                    for raw in body.splitlines()[:30]:
+                        line = raw.strip()
+                        if len(line) >= 12 and not _is_junk_title(line):
+                            body_title = line[:200]
+                            break
+                if body_title and body_title != title:
+                    cr = crossref_lookup(title=body_title, author_hint="", email=cr_email)
+                    _apply_crossref(cr, query=body_title, year_hint=year)
+            except Exception:
+                pass
 
     completed_at = _now_iso()
     duration = round(time.time() - t0, 2)
@@ -521,6 +670,10 @@ def process_one(args: tuple) -> dict:
             "authors": authors,
             "year": year or "",
             "doi": doi,
+            "publisher": publisher,
+            "place": place,
+            "journal": journal,
+            "keywords": keywords,
             "lang_detected": lang_hint,
         },
         body=body,
@@ -532,7 +685,8 @@ def process_one(args: tuple) -> dict:
         "size_mb": round(job.size / 1e6, 2),
         "pages": pages, "chars": chars,
         "title": title, "authors": authors, "year": year, "doi": doi,
-        "lang": lang_hint,
+        "publisher": publisher, "place": place, "journal": journal,
+        "keywords": keywords, "lang": lang_hint,
         "status": status, "engine": engine,
         "started_at": started_at, "completed_at": completed_at,
         "duration_sec": duration,
@@ -547,6 +701,7 @@ def _failure_record(drive_id, job, status, err, started_at, t0):
         "size_mb": round(job.size / 1e6, 2),
         "title": Path(job.path.name).stem,
         "year": heuristic_year("", job.path.name),
+        "publisher": "", "place": "", "journal": "", "keywords": "",
         "status": status,
         "error": err,
         "started_at": started_at,
