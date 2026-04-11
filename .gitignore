@@ -13,6 +13,13 @@ data/ocr_agent.log
 .DS_Store
 *.tmp
 *.swp
+*.bak
+
+# 개인 설정 (로컬 경로/이메일 포함 — config.example.yaml을 참조)
+indexer/config.yaml
+
+# OCR 상태표 (내부 운영 데이터)
+data/ocr_index.tsv
 
 # Claude Code 작업용
 .claude/

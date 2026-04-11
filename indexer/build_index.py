@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS build_log (
 def open_db(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA journal_mode=WAL")       # crash-safe writes
     conn.executescript(SCHEMA)
     # Migrate: add columns if they don't exist yet (for existing DBs)
     existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
@@ -427,6 +428,8 @@ def main() -> int:
                     help="Force reprocess all files even if unchanged")
     ap.add_argument("--limit", type=int, default=0,
                     help="Stop after N files (debugging)")
+    ap.add_argument("--no-body", action="store_true",
+                    help="Strip body/body_lower (for public deployment)")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="Print each file as it's processed")
     args = ap.parse_args()
@@ -543,7 +546,7 @@ def main() -> int:
             continue
 
         # Commit periodically so a crash doesn't lose everything
-        if (stats["new"] + stats["updated"]) % 25 == 0:
+        if (stats["new"] + stats["updated"]) % 5 == 0:
             conn.commit()
 
     # Soft-delete anything we didn't see (skip when --limit, since we
@@ -573,6 +576,13 @@ def main() -> int:
         ),
     )
     conn.commit()
+
+    # Strip sensitive/copyrighted data for public deployment
+    if args.no_body:
+        print("[info] --no-body: stripping body/body_lower and local paths for public deployment")
+        conn.execute("UPDATE documents SET body = '', body_lower = ''")
+        conn.execute("UPDATE documents SET path = relpath")  # remove local filesystem paths
+        conn.commit()
 
     # Reclaim space (especially after re-indexing replaces big body blobs)
     try:

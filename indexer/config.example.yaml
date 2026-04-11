@@ -1,0 +1,52 @@
+# HCBS Library indexer configuration — TEMPLATE
+#
+# Copy this file to config.yaml and fill in your local paths:
+#   cp config.example.yaml config.yaml
+#
+# drive_root: Google Drive for Desktop mount point
+# include_folders: folder names (relative to drive_root) to index
+
+drive_root: "/path/to/your/GoogleDrive/내 드라이브"
+
+include_folders:
+  - "九大 Śiva ONLINE"
+  - "_Library/_東京大学DB"
+  - "_Library/[DB] 인도고전철학연구회"
+
+exclude_patterns:
+  - "*.tmp"
+  - "~$*"
+  - ".DS_Store"
+  - "*.gdoc"
+  - "*.gsheet"
+  - "*.gslides"
+
+file_extensions:
+  - ".pdf"
+
+max_body_chars: 200000
+soft_delete: true
+max_extract_mb: 50
+extract_timeout_sec: 90
+
+# ----- OCR agent (Phase 2) ----------------------------------------------
+ocr:
+  text_root: "data/ocr_text"
+  index_tsv: "data/ocr_index.tsv"
+  log_path: "data/ocr_agent.log"
+
+  workers: 3
+  ocrmypdf_jobs: 2
+
+  max_ocr_mb: 300
+  per_file_timeout_sec: 3600
+  text_pdf_threshold_chars_per_page: 200
+  text_probe_pages: 3
+
+  languages: "eng+kor+jpn+chi_tra+chi_sim+deu+san"
+
+  crossref_enabled: true
+  crossref_email: ""
+  crossref_min_title_chars: 12
+
+  max_body_chars: 1000000

@@ -1,0 +1,7 @@
+sql.js (sql-wasm.js + sql-wasm.wasm)
+Source: https://github.com/sql-js/sql.js/releases
+Downloaded: 2026-04-08
+Build: default (FTS5 not included)
+Note: Version string not embedded in file; identify by file size or hash.
+  sql-wasm.js  SHA384: 8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu
+  sql-wasm.wasm size: 655300 bytes

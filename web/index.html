@@ -4,9 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HCBS Online Library</title>
+<meta name="description" content="HCBS 호남불교문화연구소 학술 자료 검색. 인도철학, 불교학 PDF 논문 25,000건+ 메타데이터 검색.">
+<meta name="keywords" content="불교학, 인도철학, Buddhist studies, Indian philosophy, Sanskrit, Pali, HCBS, 호남불교문화연구소">
+<meta property="og:title" content="HCBS Online Library">
+<meta property="og:description" content="호남불교문화연구소 공동 학술 자료 검색 시스템">
+<meta property="og:type" content="website">
+<meta name="robots" content="index, follow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self';">
+<link rel="preload" href="../data/catalog.sqlite" as="fetch" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a href="#q" class="skip-link">검색으로 건너뛰기</a>
 <header>
   <h1>HCBS Online Library</h1>
   <p class="sub">호남불교문화연구소 공동 자료 검색</p>
@@ -14,36 +23,33 @@
 
 <main>
   <section class="mode-tabs" role="tablist">
-    <button class="mode-tab active" data-mode="meta" role="tab">메타데이터 검색</button>
-    <button class="mode-tab" data-mode="body" role="tab">본문 검색</button>
+    <button class="mode-tab active" data-mode="meta" role="tab" aria-selected="true">메타데이터 검색</button>
+    <button class="mode-tab disabled" data-mode="body" role="tab" aria-selected="false" title="추후 업데이트 예정">본문 검색 (준비 중)</button>
   </section>
 
   <section class="search-bar">
-    <input id="q" type="search" placeholder="제목 · 저자 · 파일명…" autofocus>
-    <button id="go">검색</button>
+    <input id="q" type="search" placeholder="제목, 저자, 학술지, 키워드로 검색…" autofocus>
+    <button id="go" aria-label="검색 실행">검색</button>
   </section>
-  <p class="mode-hint" id="mode-hint">제목, 저자, 파일명에서 검색합니다.</p>
 
-  <section class="filters">
+  <section class="filters hidden" id="filters">
     <label>폴더
       <select id="folder"><option value="">전체</option></select>
     </label>
-    <label>년도
-      <input id="year-from" type="number" placeholder="부터" min="1800" max="2100">
-      <input id="year-to" type="number" placeholder="까지" min="1800" max="2100">
-    </label>
   </section>
 
-  <section id="status" class="status">DB 로딩 중…</section>
+  <section id="status" class="status" aria-live="polite" aria-atomic="true">
+    <span class="spinner"></span> DB 로딩 중…
+  </section>
 
   <section id="results" class="results"></section>
 </main>
 
-<footer>
-  <small>HCBS Library · static site · powered by sql.js</small>
+<footer id="footer">
+  <small>HCBS Library · Powered by sql.js</small>
 </footer>
 
-<script src="lib/sql-wasm.js"></script>
-<script src="app.js"></script>
+<script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu" crossorigin="anonymous"></script>
+<script src="app.js" integrity="sha384-ee2juA2tblLD1qaQSwhRaYU3HLnSVIj2g6j9cAmP2LZDSIU+I70RiFgonS/P+Qco" crossorigin="anonymous"></script>
 </body>
 </html>

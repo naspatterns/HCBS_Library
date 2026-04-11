@@ -1,4 +1,7 @@
-pdfminer.six>=20231228
-pypdf>=4.0.0
-PyYAML>=6.0
-tqdm>=4.66.0
+pdfminer.six==20251107
+pypdf==6.9.2
+PyYAML==6.0.3
+tqdm==4.67.3
+
+# System dependency — requires Tesseract + Ghostscript installed separately:
+# ocrmypdf>=16.0
