@@ -625,8 +625,11 @@ async function init() {
   qEl.addEventListener("input", function () {
     clearTimeout(debounceTimer);
     clearTimeout(acTimer);
-    debounceTimer = setTimeout(runSearch, 300);
     acTimer = setTimeout(runAutocomplete, AC_DEBOUNCE);
+    debounceTimer = setTimeout(function () {
+      if (!acListEl.hidden) return; // AC visible → skip auto-search to prevent overlap
+      runSearch();
+    }, 300);
   });
 
   // Close autocomplete on outside click
