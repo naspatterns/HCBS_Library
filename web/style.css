@@ -107,6 +107,30 @@ header .sub { margin: 0.25rem 0 0; color: var(--color-header-sub); font-size: 0.
 
 main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
 
+/* ---- Notice ---- */
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+  margin-bottom: 1rem;
+  border-left: 3px solid var(--color-text-faint);
+  background: var(--color-snippet-bg);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+.notice-icon {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.notice p {
+  margin: 0;
+}
+
 /* ---- Mode Tabs ---- */
 
 .mode-tabs {
