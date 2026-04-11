@@ -43,6 +43,8 @@ darkMQ.addEventListener("change", applyTheme);
 const $ = (sel) => document.querySelector(sel);
 const statusEl = $("#status");
 const resultsEl = $("#results");
+var qEl = null;      // cached after init
+var acListEl = null;  // cached after init
 
 let db = null;
 let mode = "meta";
@@ -113,36 +115,6 @@ function driveDownloadUrl(id) {
 
 function escapeLike(s) {
   return s.replace(/[\\%_]/g, function (c) { return "\\" + c; });
-}
-
-// ---- Snippet ----
-
-function buildSnippet(body, term, ctx) {
-  ctx = ctx || 120;
-  if (!body || !term) return "";
-  var lower = body.toLowerCase();
-  var i = lower.indexOf(term.toLowerCase());
-  if (i < 0) return "";
-  var start = Math.max(0, i - ctx);
-  var end = Math.min(body.length, i + term.length + ctx);
-  var snip = (start > 0 ? "\u2026" : "") + body.slice(start, end) +
-             (end < body.length ? "\u2026" : "");
-  // Collapse OCR line breaks
-  snip = snip.replace(/\n+/g, " ").replace(/\s{2,}/g, " ");
-  var re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-  return escapeHtml(snip).replace(re, function (m) { return "<mark>" + m + "</mark>"; });
-}
-
-// ---- Folder badge CSS class mapping ----
-
-var FOLDER_CLASSES = {
-  "\u4E5D\u5927 \u015Aiva ONLINE": "folder-kyudai",
-  "_Library/_\u6771\u4EAC\u5927\u5B66DB": "folder-todai",
-  "_Library/[DB] \uC778\uB3C4\uACE0\uC804\uCCA0\uD559\uC5F0\uAD6C\uD68C": "folder-indian",
-};
-
-function folderClass(folder) {
-  return FOLDER_CLASSES[folder] || "";
 }
 
 // ---- DB loading with progress & retry ----
@@ -271,10 +243,10 @@ function showWelcome() {
 // When OCR metadata (authors, journal, keywords) is populated, just add entries here.
 
 var AC_FIELDS = [
-  { column: "title",    label: "제목",   display: function (r) { return r.title; } },
-  { column: "authors",  label: "저자",   display: function (r) { return r.authors; } },
-  { column: "journal",  label: "학술지", display: function (r) { return r.journal; } },
-  { column: "keywords", label: "키워드", display: function (r) { return r.keywords; } }
+  { column: "title",    label: "제목" },
+  { column: "authors",  label: "저자" },
+  { column: "journal",  label: "학술지" },
+  { column: "keywords", label: "키워드" }
 ];
 
 var AC_LIMIT = 8;
@@ -282,8 +254,6 @@ var AC_MIN_CHARS = 2;
 var AC_DEBOUNCE = 150;
 
 function runAutocomplete() {
-  var qEl = $("#q");
-  var listEl = $("#ac-list");
   var q = qEl.value.trim();
 
   if (!db || q.length < AC_MIN_CHARS) {
@@ -348,9 +318,7 @@ function runAutocomplete() {
 }
 
 function renderAcList(items, q) {
-  var listEl = $("#ac-list");
-  var qEl = $("#q");
-  listEl.innerHTML = "";
+  acListEl.innerHTML = "";
   acIndex = -1;
 
   for (var i = 0; i < items.length; i++) {
@@ -386,10 +354,10 @@ function renderAcList(items, q) {
     }
 
     li.addEventListener("mousedown", acItemClick);
-    listEl.appendChild(li);
+    acListEl.appendChild(li);
   }
 
-  listEl.hidden = false;
+  acListEl.hidden = false;
   qEl.setAttribute("aria-expanded", "true");
 }
 
@@ -415,7 +383,6 @@ function acItemClick(e) {
 }
 
 function selectAcItem(li) {
-  var qEl = $("#q");
   qEl.value = li.dataset.text;
   closeAc();
   clearTimeout(debounceTimer);
@@ -423,17 +390,15 @@ function selectAcItem(li) {
 }
 
 function closeAc() {
-  var listEl = $("#ac-list");
-  var qEl = $("#q");
-  listEl.hidden = true;
-  listEl.innerHTML = "";
+  acListEl.hidden = true;
+  acListEl.innerHTML = "";
   acIndex = -1;
   qEl.setAttribute("aria-expanded", "false");
   qEl.removeAttribute("aria-activedescendant");
 }
 
 function navigateAc(delta) {
-  var items = $("#ac-list").querySelectorAll(".ac-item");
+  var items = acListEl.querySelectorAll(".ac-item");
   if (!items.length) return;
 
   // Remove current highlight
@@ -451,7 +416,7 @@ function navigateAc(delta) {
   items[acIndex].classList.add("ac-active");
   items[acIndex].setAttribute("aria-selected", "true");
   items[acIndex].scrollIntoView({ block: "nearest" });
-  $("#q").setAttribute("aria-activedescendant", items[acIndex].id);
+  qEl.setAttribute("aria-activedescendant", items[acIndex].id);
 }
 
 // ---- Search ----
@@ -495,7 +460,7 @@ function runSearch() {
   }
 
   var sql = "SELECT id, drive_id, title, authors, year, folder," +
-    " relpath, size, body," +
+    " relpath, size," +
     " publisher, place, journal, keywords" +
     " FROM documents" +
     " WHERE " + where.join(" AND ") +
@@ -560,9 +525,6 @@ function renderResults(rows, q) {
       linkOpen = '<span class="no-drive">Drive ID \uC5C6\uC74C</span>';
     }
 
-    // Snippet (body mode only)
-    var snippetHtml = (q && mode === "body") ? buildSnippet(r.body, q) : "";
-
     // Journal / publisher line
     var journalParts = [r.journal, r.publisher, r.place].filter(Boolean);
     var journalLine = journalParts.map(escapeHtml).join(" \u00B7 ");
@@ -582,7 +544,6 @@ function renderResults(rows, q) {
       (r.authors ? '<div class="card-authors">' + escapeHtml(r.authors) + '</div>' : "") +
       (journalLine ? '<div class="card-meta"><span class="card-journal">' + journalLine + '</span></div>' : "") +
       (kwHtml ? '<div class="card-keywords">' + kwHtml + '</div>' : "") +
-      (snippetHtml ? '<div class="card-snippet">' + snippetHtml + '</div>' : "") +
       '<div class="card-actions">' +
         '<div class="card-buttons">' + linkOpen + '</div>' +
         '<span class="card-size">' + sizeMb + '</span>' +
@@ -595,6 +556,10 @@ function renderResults(rows, q) {
 // ---- Init ----
 
 async function init() {
+  // Cache frequently used elements
+  qEl = $("#q");
+  acListEl = $("#ac-list");
+
   // Theme click handler (theme itself already applied above, before DOM ready)
   document.getElementById("theme-toggle").addEventListener("click", cycleTheme);
 
@@ -630,9 +595,8 @@ async function init() {
   $("#go").addEventListener("click", runSearch);
 
   // Keyboard navigation for autocomplete + search
-  $("#q").addEventListener("keydown", function (e) {
-    var listEl = $("#ac-list");
-    var isOpen = !listEl.hidden;
+  qEl.addEventListener("keydown", function (e) {
+    var isOpen = !acListEl.hidden;
 
     if (e.key === "ArrowDown" && isOpen) {
       e.preventDefault();
@@ -648,7 +612,7 @@ async function init() {
       clearTimeout(acTimer);
       if (isOpen && acIndex >= 0) {
         e.preventDefault();
-        var items = listEl.querySelectorAll(".ac-item");
+        var items = acListEl.querySelectorAll(".ac-item");
         if (items[acIndex]) selectAcItem(items[acIndex]);
       } else {
         closeAc();
@@ -658,7 +622,7 @@ async function init() {
   });
 
   // Debounced auto-search + autocomplete on typing
-  $("#q").addEventListener("input", function () {
+  qEl.addEventListener("input", function () {
     clearTimeout(debounceTimer);
     clearTimeout(acTimer);
     debounceTimer = setTimeout(runSearch, 300);
