@@ -31,40 +31,7 @@
   --radius-pill: 999px;
 }
 
-/* ---- Dark Mode ---- */
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-primary: #e0e0e0;
-    --color-primary-hover: #ccc;
-    --color-text: #e5e5e5;
-    --color-text-muted: #aaa;
-    --color-text-light: #999;
-    --color-text-faint: #777;
-    --color-bg: #1a1a1a;
-    --color-card: #262626;
-    --color-card-hover: #2e2e2e;
-    --color-border: #3a3a3a;
-    --color-input-border: #555;
-    --color-header-bg: #111;
-    --color-header-text: #e5e5e5;
-    --color-header-sub: #888;
-    --color-snippet-bg: #2a2a28;
-    --color-highlight: #a68500;
-    --color-badge-bg: #333;
-    --color-badge-text: #bbb;
-    --color-pill-bg: #333;
-    --color-pill-text: #aaa;
-    --color-tab-border: #444;
-    --color-focus-ring: rgba(200,200,200,0.2);
-    --color-shadow: rgba(0,0,0,0.3);
-  }
-  .folder-kyudai { background: #1e3a5f; color: #90b8f8; }
-  .folder-todai { background: #4a1c1a; color: #f8a09c; }
-  .folder-indian { background: #1a3a24; color: #7ed89e; }
-}
-
-/* ---- Manual Theme Override ---- */
+/* ---- Dark Mode (JS sets data-theme attribute) ---- */
 
 [data-theme="dark"] {
   --color-primary: #e0e0e0;
@@ -91,32 +58,9 @@
   --color-focus-ring: rgba(200,200,200,0.2);
   --color-shadow: rgba(0,0,0,0.3);
 }
-
-[data-theme="light"] {
-  --color-primary: #2b2b2b;
-  --color-primary-hover: #444;
-  --color-text: #1a1a1a;
-  --color-text-muted: #444;
-  --color-text-light: #666;
-  --color-text-faint: #999;
-  --color-bg: #f7f7f5;
-  --color-card: #fff;
-  --color-card-hover: #fff;
-  --color-border: #e3e3e0;
-  --color-input-border: #ccc;
-  --color-header-bg: #2b2b2b;
-  --color-header-text: #f5f5f5;
-  --color-header-sub: #bbb;
-  --color-snippet-bg: #fafaf7;
-  --color-highlight: #ffe066;
-  --color-badge-bg: #eee;
-  --color-badge-text: #555;
-  --color-pill-bg: #f0f0ed;
-  --color-pill-text: #666;
-  --color-tab-border: #ddd;
-  --color-focus-ring: rgba(43,43,43,0.15);
-  --color-shadow: rgba(0,0,0,0.08);
-}
+[data-theme="dark"] .folder-kyudai { background: #1e3a5f; color: #90b8f8; }
+[data-theme="dark"] .folder-todai { background: #4a1c1a; color: #f8a09c; }
+[data-theme="dark"] .folder-indian { background: #1a3a24; color: #7ed89e; }
 
 .hidden { display: none !important; }
 * { box-sizing: border-box; }

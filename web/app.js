@@ -11,47 +11,34 @@ const DB_URL = "../data/catalog.sqlite";
 const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
 
 // ---- Theme toggle (light / dark / auto) ----
+// JS controls data-theme attribute on <html>. CSS only defines :root (light) + [data-theme="dark"].
 
 var THEME_KEY = "hcbs-theme";
+var THEME_LABELS = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
+var darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
-function getSystemTheme() {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+function resolveTheme(pref) {
+  return pref === "auto" || !pref ? (darkMQ.matches ? "dark" : "light") : pref;
 }
 
-function applyTheme(pref) {
-  if (pref === "auto" || !pref) {
-    document.documentElement.removeAttribute("data-theme");
-  } else {
-    document.documentElement.setAttribute("data-theme", pref);
-  }
-  updateThemeButton(pref || "auto");
-}
-
-function updateThemeButton(pref) {
+function applyTheme() {
+  var pref = localStorage.getItem(THEME_KEY) || "auto";
+  document.documentElement.setAttribute("data-theme", resolveTheme(pref));
   var btn = document.getElementById("theme-toggle");
-  if (!btn) return;
-  var labels = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
-  btn.textContent = labels[pref] || labels.auto;
+  if (btn) btn.textContent = THEME_LABELS[pref] || THEME_LABELS.auto;
 }
 
 function cycleTheme() {
   var current = localStorage.getItem(THEME_KEY) || "auto";
   var next = current === "auto" ? "light" : current === "light" ? "dark" : "auto";
-  if (next === "auto") {
-    localStorage.removeItem(THEME_KEY);
-  } else {
-    localStorage.setItem(THEME_KEY, next);
-  }
-  applyTheme(next);
+  if (next === "auto") { localStorage.removeItem(THEME_KEY); } else { localStorage.setItem(THEME_KEY, next); }
+  applyTheme();
 }
 
-// Apply saved theme immediately (no flash — data-theme attribute only, no DOM query)
-(function () {
-  var saved = localStorage.getItem(THEME_KEY) || "auto";
-  if (saved !== "auto") {
-    document.documentElement.setAttribute("data-theme", saved);
-  }
-})();
+// Apply immediately to prevent flash of wrong theme
+applyTheme();
+// Re-apply when system preference changes (only matters in auto mode)
+darkMQ.addEventListener("change", applyTheme);
 
 const $ = (sel) => document.querySelector(sel);
 const statusEl = $("#status");
@@ -418,8 +405,7 @@ function renderResults(rows, q) {
 // ---- Init ----
 
 async function init() {
-  // Theme toggle (init before DB load so button shows immediately)
-  applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+  // Theme click handler (theme itself already applied above, before DOM ready)
   document.getElementById("theme-toggle").addEventListener("click", cycleTheme);
 
   try {
