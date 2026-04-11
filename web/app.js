@@ -317,6 +317,18 @@ function runAutocomplete() {
   renderAcList(unique, q);
 }
 
+function pushContentDown() {
+  // Push status/results below the AC dropdown so they don't overlap
+  requestAnimationFrame(function () {
+    var h = acListEl.offsetHeight;
+    statusEl.style.marginTop = h ? (h + "px") : "";
+  });
+}
+
+function resetContentPush() {
+  statusEl.style.marginTop = "";
+}
+
 function renderAcList(items, q) {
   acListEl.innerHTML = "";
   acIndex = -1;
@@ -359,6 +371,7 @@ function renderAcList(items, q) {
 
   acListEl.hidden = false;
   qEl.setAttribute("aria-expanded", "true");
+  pushContentDown();
 }
 
 function highlightMatch(container, text, q) {
@@ -395,6 +408,7 @@ function closeAc() {
   acIndex = -1;
   qEl.setAttribute("aria-expanded", "false");
   qEl.removeAttribute("aria-activedescendant");
+  resetContentPush();
 }
 
 function navigateAc(delta) {
@@ -626,10 +640,7 @@ async function init() {
     clearTimeout(debounceTimer);
     clearTimeout(acTimer);
     acTimer = setTimeout(runAutocomplete, AC_DEBOUNCE);
-    debounceTimer = setTimeout(function () {
-      if (!acListEl.hidden) return; // AC visible → skip auto-search to prevent overlap
-      runSearch();
-    }, 300);
+    debounceTimer = setTimeout(runSearch, 300);
   });
 
   // Close autocomplete on outside click
