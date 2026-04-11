@@ -10,6 +10,49 @@
 const DB_URL = "../data/catalog.sqlite";
 const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
 
+// ---- Theme toggle (light / dark / auto) ----
+
+var THEME_KEY = "hcbs-theme";
+
+function getSystemTheme() {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyTheme(pref) {
+  if (pref === "auto" || !pref) {
+    document.documentElement.removeAttribute("data-theme");
+  } else {
+    document.documentElement.setAttribute("data-theme", pref);
+  }
+  updateThemeButton(pref || "auto");
+}
+
+function updateThemeButton(pref) {
+  var btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  var labels = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
+  btn.textContent = labels[pref] || labels.auto;
+}
+
+function cycleTheme() {
+  var current = localStorage.getItem(THEME_KEY) || "auto";
+  var next = current === "auto" ? "light" : current === "light" ? "dark" : "auto";
+  if (next === "auto") {
+    localStorage.removeItem(THEME_KEY);
+  } else {
+    localStorage.setItem(THEME_KEY, next);
+  }
+  applyTheme(next);
+}
+
+// Apply saved theme immediately (no flash — data-theme attribute only, no DOM query)
+(function () {
+  var saved = localStorage.getItem(THEME_KEY) || "auto";
+  if (saved !== "auto") {
+    document.documentElement.setAttribute("data-theme", saved);
+  }
+})();
+
 const $ = (sel) => document.querySelector(sel);
 const statusEl = $("#status");
 const resultsEl = $("#results");
@@ -374,7 +417,11 @@ function renderResults(rows, q) {
 
 // ---- Init ----
 
-document.addEventListener("DOMContentLoaded", async function () {
+async function init() {
+  // Theme toggle (init before DB load so button shows immediately)
+  applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+  document.getElementById("theme-toggle").addEventListener("click", cycleTheme);
+
   try {
     await loadDb();
   } catch (e) {
@@ -422,6 +469,13 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // Folder filter
   $("#folder").addEventListener("change", runSearch);
-});
+}
+
+// DOMContentLoaded may have already fired (e.g. scripts loaded with SRI after DOM ready)
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
 
 })();
