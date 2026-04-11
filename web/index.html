@@ -36,7 +36,12 @@
   </section>
 
   <section class="search-bar">
-    <input id="q" type="search" placeholder="제목, 저자, 학술지, 키워드로 검색…" autofocus>
+    <div class="ac-wrapper">
+      <input id="q" type="search" placeholder="제목, 저자, 학술지, 키워드로 검색…" autofocus
+             role="combobox" aria-expanded="false" aria-autocomplete="list"
+             aria-controls="ac-list" autocomplete="off">
+      <ul id="ac-list" class="ac-list" role="listbox" hidden></ul>
+    </div>
     <button id="go" aria-label="검색 실행">검색</button>
   </section>
 
@@ -58,6 +63,6 @@
 </footer>
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
-<script src="app.js" integrity="sha384-oO00GgTLGvXFcciXshzqGrB9SPvtoMinPIrRFuIipuqpQ1Nh8Dl1glFSKfBtpzQp"></script>
+<script src="app.js" integrity="sha384-L02YZnVoS/V6KvdVioKUp5DwIrSmEJQso7VzVGCZWE/ycgOYfWxYekbvDyyuZPxY"></script>
 </body>
 </html>

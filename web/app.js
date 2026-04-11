@@ -50,6 +50,8 @@ let totalDocs = 0;
 let bodyDocs = 0;
 const BODY_SEARCH_ENABLED = false; // 본문 검색 비활성화 (서버 구축 전까지)
 let debounceTimer = null;
+let acTimer = null;   // autocomplete debounce
+let acIndex = -1;     // currently highlighted autocomplete item
 
 const MODE_PLACEHOLDER = {
   meta: "제목, 저자, 학술지, 키워드로 검색…",
@@ -264,6 +266,194 @@ function showWelcome() {
   resultsEl.innerHTML = "";
 }
 
+// ---- Autocomplete ----
+// Extensible: each entry in AC_FIELDS defines a searchable field.
+// When OCR metadata (authors, journal, keywords) is populated, just add entries here.
+
+var AC_FIELDS = [
+  { column: "title",    label: "제목",   display: function (r) { return r.title; } },
+  { column: "authors",  label: "저자",   display: function (r) { return r.authors; } },
+  { column: "journal",  label: "학술지", display: function (r) { return r.journal; } },
+  { column: "keywords", label: "키워드", display: function (r) { return r.keywords; } }
+];
+
+var AC_LIMIT = 8;
+var AC_MIN_CHARS = 2;
+var AC_DEBOUNCE = 150;
+
+function runAutocomplete() {
+  var qEl = $("#q");
+  var listEl = $("#ac-list");
+  var q = qEl.value.trim();
+
+  if (!db || q.length < AC_MIN_CHARS) {
+    closeAc();
+    return;
+  }
+
+  var like = "%" + escapeLike(q.toLowerCase()) + "%";
+  var prefix = escapeLike(q.toLowerCase()) + "%";
+  var results = [];
+
+  for (var fi = 0; fi < AC_FIELDS.length; fi++) {
+    var f = AC_FIELDS[fi];
+    var col = f.column;
+    try {
+      var sql =
+        "SELECT DISTINCT " + col + " AS val, title, year" +
+        " FROM documents" +
+        " WHERE is_deleted = 0" +
+        "   AND " + col + " IS NOT NULL AND " + col + " != ''" +
+        "   AND lower(" + col + ") LIKE :q ESCAPE '\\'" +
+        " ORDER BY" +
+        "   CASE WHEN lower(" + col + ") LIKE :prefix ESCAPE '\\' THEN 0 ELSE 1 END," +
+        "   year DESC NULLS LAST," +
+        "   " + col + " COLLATE NOCASE" +
+        " LIMIT :lim";
+      var stmt = db.prepare(sql);
+      stmt.bind({ ":q": like, ":prefix": prefix, ":lim": AC_LIMIT });
+      while (stmt.step()) {
+        var row = stmt.getAsObject();
+        results.push({
+          text: row.val,
+          year: row.year,
+          field: f.label,
+          column: col
+        });
+      }
+      stmt.free();
+    } catch (e) {
+      // skip field on error (e.g. column doesn't exist yet)
+    }
+    if (results.length >= AC_LIMIT) break;
+  }
+
+  // Deduplicate by text and limit
+  var seen = {};
+  var unique = [];
+  for (var ri = 0; ri < results.length && unique.length < AC_LIMIT; ri++) {
+    var key = results[ri].text.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      unique.push(results[ri]);
+    }
+  }
+
+  if (!unique.length) {
+    closeAc();
+    return;
+  }
+
+  renderAcList(unique, q);
+}
+
+function renderAcList(items, q) {
+  var listEl = $("#ac-list");
+  var qEl = $("#q");
+  listEl.innerHTML = "";
+  acIndex = -1;
+
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    var li = document.createElement("li");
+    li.className = "ac-item";
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", "false");
+    li.id = "ac-opt-" + i;
+    li.dataset.text = item.text;
+    li.dataset.column = item.column;
+
+    // Title with highlight
+    var titleSpan = document.createElement("span");
+    titleSpan.className = "ac-title";
+    highlightMatch(titleSpan, item.text, q);
+    li.appendChild(titleSpan);
+
+    // Year
+    if (item.year) {
+      var yearSpan = document.createElement("span");
+      yearSpan.className = "ac-meta";
+      yearSpan.textContent = item.year;
+      li.appendChild(yearSpan);
+    }
+
+    // Field label (only show if not title)
+    if (item.column !== "title") {
+      var fieldSpan = document.createElement("span");
+      fieldSpan.className = "ac-field";
+      fieldSpan.textContent = item.field;
+      li.appendChild(fieldSpan);
+    }
+
+    li.addEventListener("mousedown", acItemClick);
+    listEl.appendChild(li);
+  }
+
+  listEl.hidden = false;
+  qEl.setAttribute("aria-expanded", "true");
+}
+
+function highlightMatch(container, text, q) {
+  var lower = text.toLowerCase();
+  var qLower = q.toLowerCase();
+  var idx = lower.indexOf(qLower);
+  if (idx < 0) {
+    container.textContent = text;
+    return;
+  }
+  container.appendChild(document.createTextNode(text.slice(0, idx)));
+  var mark = document.createElement("mark");
+  mark.textContent = text.slice(idx, idx + q.length);
+  container.appendChild(mark);
+  container.appendChild(document.createTextNode(text.slice(idx + q.length)));
+}
+
+function acItemClick(e) {
+  e.preventDefault();
+  var li = e.currentTarget;
+  selectAcItem(li);
+}
+
+function selectAcItem(li) {
+  var qEl = $("#q");
+  qEl.value = li.dataset.text;
+  closeAc();
+  clearTimeout(debounceTimer);
+  runSearch();
+}
+
+function closeAc() {
+  var listEl = $("#ac-list");
+  var qEl = $("#q");
+  listEl.hidden = true;
+  listEl.innerHTML = "";
+  acIndex = -1;
+  qEl.setAttribute("aria-expanded", "false");
+  qEl.removeAttribute("aria-activedescendant");
+}
+
+function navigateAc(delta) {
+  var items = $("#ac-list").querySelectorAll(".ac-item");
+  if (!items.length) return;
+
+  // Remove current highlight
+  if (acIndex >= 0 && acIndex < items.length) {
+    items[acIndex].classList.remove("ac-active");
+    items[acIndex].setAttribute("aria-selected", "false");
+  }
+
+  // Calculate new index (wrap around)
+  acIndex += delta;
+  if (acIndex >= items.length) acIndex = 0;
+  if (acIndex < 0) acIndex = items.length - 1;
+
+  // Apply highlight
+  items[acIndex].classList.add("ac-active");
+  items[acIndex].setAttribute("aria-selected", "true");
+  items[acIndex].scrollIntoView({ block: "nearest" });
+  $("#q").setAttribute("aria-activedescendant", items[acIndex].id);
+}
+
 // ---- Search ----
 
 function runSearch() {
@@ -439,18 +629,45 @@ async function init() {
   // Search button
   $("#go").addEventListener("click", runSearch);
 
-  // Enter key — immediate search
+  // Keyboard navigation for autocomplete + search
   $("#q").addEventListener("keydown", function (e) {
-    if (e.key === "Enter") {
+    var listEl = $("#ac-list");
+    var isOpen = !listEl.hidden;
+
+    if (e.key === "ArrowDown" && isOpen) {
+      e.preventDefault();
+      navigateAc(1);
+    } else if (e.key === "ArrowUp" && isOpen) {
+      e.preventDefault();
+      navigateAc(-1);
+    } else if (e.key === "Escape" && isOpen) {
+      e.preventDefault();
+      closeAc();
+    } else if (e.key === "Enter") {
       clearTimeout(debounceTimer);
-      runSearch();
+      clearTimeout(acTimer);
+      if (isOpen && acIndex >= 0) {
+        e.preventDefault();
+        var items = listEl.querySelectorAll(".ac-item");
+        if (items[acIndex]) selectAcItem(items[acIndex]);
+      } else {
+        closeAc();
+        runSearch();
+      }
     }
   });
 
-  // Debounced auto-search on typing
+  // Debounced auto-search + autocomplete on typing
   $("#q").addEventListener("input", function () {
     clearTimeout(debounceTimer);
+    clearTimeout(acTimer);
     debounceTimer = setTimeout(runSearch, 300);
+    acTimer = setTimeout(runAutocomplete, AC_DEBOUNCE);
+  });
+
+  // Close autocomplete on outside click
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest(".ac-wrapper")) closeAc();
   });
 
   // Folder filter
