@@ -13,9 +13,9 @@ const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
 // ---- Theme toggle (light / dark / auto) ----
 // JS controls data-theme attribute on <html>. CSS only defines :root (light) + [data-theme="dark"].
 
-var THEME_KEY = "hcbs-theme";
-var THEME_LABELS = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
-var darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
+const THEME_KEY = "hcbs-theme";
+const THEME_LABELS = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
+const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
 function resolveTheme(pref) {
   return pref === "auto" || !pref ? (darkMQ.matches ? "dark" : "light") : pref;
@@ -43,8 +43,8 @@ darkMQ.addEventListener("change", applyTheme);
 const $ = (sel) => document.querySelector(sel);
 const statusEl = $("#status");
 const resultsEl = $("#results");
-var qEl = null;      // cached after init
-var acListEl = null;  // cached after init
+let qEl = null;      // cached after init
+let acListEl = null;  // cached after init
 
 let db = null;
 let mode = "meta";
@@ -100,7 +100,7 @@ function escapeHtml(s) {
   });
 }
 
-// ---- Drive URL helpers with ID validation ----
+// ---- Drive URL helper with ID validation ----
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,}$/;
 
@@ -108,6 +108,7 @@ function driveViewUrl(id) {
   if (!DRIVE_ID_RE.test(id)) return null;
   return "https://drive.google.com/file/d/" + id + "/view";
 }
+
 function escapeLike(s) {
   return s.replace(/[\\%_]/g, function (c) { return "\\" + c; });
 }
@@ -182,20 +183,6 @@ async function loadDb() {
   );
   bodyDocs = bodyResult.length ? bodyResult[0].values[0][0] : 0;
 
-  // Populate folder dropdown
-  var folders = db.exec(
-    "SELECT DISTINCT folder FROM documents WHERE is_deleted=0 ORDER BY folder"
-  );
-  var sel = $("#folder");
-  if (folders.length) {
-    for (var fi = 0; fi < folders[0].values.length; fi++) {
-      var opt = document.createElement("option");
-      opt.value = folders[0].values[fi][0];
-      opt.textContent = folders[0].values[fi][0];
-      sel.appendChild(opt);
-    }
-  }
-
   // Update footer
   $("#footer small").textContent =
     "HCBS Library \u00B7 Powered by sql.js \u00B7 \uCD1D " + totalDocs.toLocaleString() + "\uAC74 \uC778\uB371\uC2F1";
@@ -237,16 +224,16 @@ function showWelcome() {
 // Extensible: each entry in AC_FIELDS defines a searchable field.
 // When OCR metadata (authors, journal, keywords) is populated, just add entries here.
 
-var AC_FIELDS = [
+const AC_FIELDS = [
   { column: "title",    label: "제목" },
   { column: "authors",  label: "저자" },
   { column: "journal",  label: "학술지" },
   { column: "keywords", label: "키워드" }
 ];
 
-var AC_LIMIT = 8;
-var AC_MIN_CHARS = 2;
-var AC_DEBOUNCE = 150;
+const AC_LIMIT = 8;
+const AC_MIN_CHARS = 2;
+const AC_DEBOUNCE = 150;
 
 function runAutocomplete() {
   var q = qEl.value.trim();
@@ -436,37 +423,30 @@ function runSearch() {
     showBodyDisabledNotice();
     return;
   }
-  var q = $("#q").value.trim();
-  var folder = $("#folder").value;
+  var q = qEl.value.trim();
 
-  if (!q && !folder) {
+  if (!q) {
     showWelcome();
     return;
   }
 
   var where = ["is_deleted = 0"];
   var params = {};
+  var like = "%" + escapeLike(q.toLowerCase()) + "%";
 
-  if (q) {
-    var like = "%" + escapeLike(q.toLowerCase()) + "%";
-    if (mode === "body") {
-      where.push("body_lower LIKE :q ESCAPE '\\'");
-    } else {
-      where.push(
-        "(lower(title) LIKE :q ESCAPE '\\' OR" +
-        " lower(authors) LIKE :q ESCAPE '\\' OR" +
-        " lower(filename) LIKE :q ESCAPE '\\' OR" +
-        " lower(coalesce(journal,'')) LIKE :q ESCAPE '\\' OR" +
-        " lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR" +
-        " lower(coalesce(keywords,'')) LIKE :q ESCAPE '\\')"
-      );
-    }
-    params[":q"] = like;
+  if (mode === "body") {
+    where.push("body_lower LIKE :q ESCAPE '\\'");
+  } else {
+    where.push(
+      "(lower(title) LIKE :q ESCAPE '\\' OR" +
+      " lower(authors) LIKE :q ESCAPE '\\' OR" +
+      " lower(filename) LIKE :q ESCAPE '\\' OR" +
+      " lower(coalesce(journal,'')) LIKE :q ESCAPE '\\' OR" +
+      " lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR" +
+      " lower(coalesce(keywords,'')) LIKE :q ESCAPE '\\')"
+    );
   }
-  if (folder) {
-    where.push("folder = :folder");
-    params[":folder"] = folder;
-  }
+  params[":q"] = like;
 
   var sql = "SELECT id, drive_id, title, authors, year, folder," +
     " relpath, size," +
@@ -581,6 +561,7 @@ async function init() {
   // Mode tabs
   document.querySelectorAll(".mode-tab").forEach(function (btn) {
     btn.addEventListener("click", function () {
+      if (btn.classList.contains("disabled")) return;
       document.querySelectorAll(".mode-tab").forEach(function (b) {
         b.classList.remove("active");
         b.setAttribute("aria-selected", "false");
@@ -588,9 +569,8 @@ async function init() {
       btn.classList.add("active");
       btn.setAttribute("aria-selected", "true");
       mode = btn.dataset.mode;
-      $("#q").placeholder = MODE_PLACEHOLDER[mode];
-      var q = $("#q").value.trim();
-      if (q) {
+      qEl.placeholder = MODE_PLACEHOLDER[mode];
+      if (qEl.value.trim()) {
         runSearch();
       } else {
         showWelcome();
@@ -641,8 +621,6 @@ async function init() {
     if (!e.target.closest(".ac-wrapper")) closeAc();
   });
 
-  // Folder filter
-  $("#folder").addEventListener("change", runSearch);
 }
 
 // DOMContentLoaded may have already fired (e.g. scripts loaded with SRI after DOM ready)
