@@ -110,7 +110,7 @@ function driveViewUrl(id) {
 }
 function driveDownloadUrl(id) {
   if (!DRIVE_ID_RE.test(id)) return null;
-  return "https://drive.google.com/uc?export=download&id=" + id;
+  return "https://drive.usercontent.google.com/download?id=" + id + "&export=download";
 }
 
 function escapeLike(s) {
