@@ -108,11 +108,6 @@ function driveViewUrl(id) {
   if (!DRIVE_ID_RE.test(id)) return null;
   return "https://drive.google.com/file/d/" + id + "/view";
 }
-function driveDownloadUrl(id) {
-  if (!DRIVE_ID_RE.test(id)) return null;
-  return "https://drive.usercontent.google.com/download?id=" + id + "&export=download";
-}
-
 function escapeLike(s) {
   return s.replace(/[\\%_]/g, function (c) { return "\\" + c; });
 }
@@ -528,13 +523,11 @@ function renderResults(rows, q) {
     var title = r.title || r.relpath.split("/").pop();
     var sizeMb = r.size ? (r.size / 1e6).toFixed(1) + " MB" : "";
 
-    // Drive links with validation
+    // Drive link with validation
     var viewUrl = r.drive_id ? driveViewUrl(r.drive_id) : null;
-    var dlUrl = r.drive_id ? driveDownloadUrl(r.drive_id) : null;
     var linkOpen;
-    if (viewUrl && dlUrl) {
-      linkOpen = '<a class="btn-primary" href="' + escapeHtml(viewUrl) + '" target="_blank" rel="noopener noreferrer">Drive\uC5D0\uC11C \uC5F4\uAE30 \u2197</a>' +
-                 ' <a class="btn-secondary" href="' + escapeHtml(dlUrl) + '">\uB2E4\uC6B4\uB85C\uB4DC</a>';
+    if (viewUrl) {
+      linkOpen = '<a class="btn-primary" href="' + escapeHtml(viewUrl) + '" target="_blank" rel="noopener noreferrer">Drive\uC5D0\uC11C \uC5F4\uAE30 \u2197</a>';
     } else {
       linkOpen = '<span class="no-drive">Drive ID \uC5C6\uC74C</span>';
     }
