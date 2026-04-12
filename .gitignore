@@ -9,6 +9,10 @@ data/ocr_text/
 data/ocr_agent.console.log
 data/ocr_agent.log
 
+# SQLite WAL 임시 파일
+*.sqlite-shm
+*.sqlite-wal
+
 # OS / editor
 .DS_Store
 *.tmp

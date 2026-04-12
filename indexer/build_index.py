@@ -25,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Optional
@@ -358,6 +359,11 @@ def doc_key(job: FileJob, drive_id: str | None) -> str:
     return f"path:{job.relpath}"
 
 
+def _nfc(s: str | None) -> str | None:
+    """Normalize to NFC — macOS/Google Drive uses NFD for filenames."""
+    return unicodedata.normalize("NFC", s) if s else s
+
+
 def upsert_document(
     conn: sqlite3.Connection,
     key: str,
@@ -401,21 +407,21 @@ def upsert_document(
             key,
             drive_id,
             str(job.path),
-            job.path.name,
-            job.folder,
-            job.relpath,
-            meta.get("title"),
-            meta.get("authors"),
+            _nfc(job.path.name),
+            _nfc(job.folder),
+            _nfc(job.relpath),
+            _nfc(meta.get("title")),
+            _nfc(meta.get("authors")),
             meta.get("year"),
             job.size,
             job.mtime,
             now,
             body,
             body_lower,
-            meta.get("publisher", ""),
-            meta.get("place", ""),
-            meta.get("journal", ""),
-            meta.get("keywords", ""),
+            _nfc(meta.get("publisher", "")),
+            _nfc(meta.get("place", "")),
+            _nfc(meta.get("journal", "")),
+            _nfc(meta.get("keywords", "")),
         ),
     )
 
