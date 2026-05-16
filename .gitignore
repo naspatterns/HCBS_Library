@@ -24,6 +24,11 @@ indexer/config.yaml
 
 # OCR 상태표 (내부 운영 데이터)
 data/ocr_index.tsv
+data/ocr_failed_skipped.tsv
+
+# 본문 검색 인덱스 (build_search.py가 catalog.sqlite + 사이드카에서
+# 재빌드 가능, 수 GB라 push 불필요)
+data/search.sqlite
 
 # Claude Code 작업용
 .claude/

@@ -374,6 +374,28 @@ main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
   border-radius: var(--radius-pill);
 }
 
+/* Snippet (body search) */
+.card-snippet {
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  background: var(--color-snippet-bg);
+  border-left: 3px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.card-snippet mark {
+  background: var(--color-highlight);
+  color: inherit;
+  padding: 0 0.15em;
+  border-radius: 2px;
+  font-weight: 600;
+}
+
 /* Actions */
 .card-actions {
   margin-top: 0.5rem;

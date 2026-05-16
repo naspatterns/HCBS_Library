@@ -41,6 +41,7 @@ import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -818,6 +819,13 @@ def main() -> int:
     ap.add_argument("--max-files", type=int, default=0)
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--rebuild-tsv", action="store_true")
+    ap.add_argument("--skip-failed-transient", action="store_true",
+                    help="Skip files whose last run ended in FAILED_TRANSIENT "
+                         "(useful to process only never-attempted files first)")
+    ap.add_argument("--sort-by-size", action="store_true",
+                    help="Process files in ascending size order (smallest first) "
+                         "to maximize early coverage. Walks the entire tree once "
+                         "up front, then processes in size order.")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -849,8 +857,37 @@ def main() -> int:
     print(f"loaded {len(tsv_rows)} existing TSV rows from {tsv_path}",
           file=sys.stderr)
 
+    # Build set of drive_ids to skip (FAILED_TRANSIENT, if requested)
+    skip_transient_ids: set[str] = set()
+    if args.skip_failed_transient:
+        skip_transient_ids = {
+            did for did, row in tsv_rows.items()
+            if row.get("status") == STATUS_FAILED_TRANSIENT
+        }
+        print(
+            f"[skip-failed-transient] {len(skip_transient_ids)} FAILED_TRANSIENT "
+            "ids will be skipped this run",
+            file=sys.stderr,
+        )
+
     # Build job iterator (lazy — Drive walk streams as we go)
     job_iter = iter_files(full_cfg)
+
+    if args.sort_by_size:
+        # Materialize the full file list and sort by ascending size.
+        # Trades startup time (~minutes for full Drive walk) for predictable
+        # processing order: smallest files first → maximum early coverage.
+        print("[sort-by-size] walking entire tree and sorting by size...",
+              file=sys.stderr)
+        t_walk = time.time()
+        all_jobs = list(job_iter)
+        all_jobs.sort(key=lambda j: j.size)
+        print(f"[sort-by-size] {len(all_jobs)} files sorted "
+              f"(smallest {all_jobs[0].size/1e6:.2f}MB → largest "
+              f"{all_jobs[-1].size/1e6:.1f}MB) in {time.time()-t_walk:.1f}s",
+              file=sys.stderr)
+        job_iter = iter(all_jobs)
+
     if args.max_files:
         def _take(it, n):
             for i, x in enumerate(it):
@@ -861,7 +898,15 @@ def main() -> int:
 
     # Each job dict crosses process boundary; we keep it minimal/picklable.
     def _job_dicts():
+        skipped_transient = 0
         for j in job_iter:
+            if skip_transient_ids:
+                did = get_drive_file_id(j.path)
+                if did and did in skip_transient_ids:
+                    skipped_transient += 1
+                    if args.verbose:
+                        print(f"  [SKIP-TRANSIENT] {j.relpath}", file=sys.stderr)
+                    continue
             yield {
                 "path": str(j.path),
                 "relpath": j.relpath,
@@ -869,6 +914,9 @@ def main() -> int:
                 "size": j.size,
                 "mtime": j.mtime,
             }
+        if skipped_transient:
+            print(f"[skip-failed-transient] skipped {skipped_transient} files total",
+                  file=sys.stderr)
 
     stats = {
         "submitted": 0, "already_done": 0, "text_pdf": 0,
@@ -899,7 +947,10 @@ def main() -> int:
                 jd = next(job_gen)
             except StopIteration:
                 return False
-            fut = pool.submit(process_one, (jd, cfg, text_root_str))
+            try:
+                fut = pool.submit(process_one, (jd, cfg, text_root_str))
+            except BrokenProcessPool:
+                return False
             futures[fut] = jd
             stats["submitted"] += 1
             return True
@@ -913,10 +964,30 @@ def main() -> int:
             if stop_flag["v"]:
                 # don't submit more, but drain in-flight
                 pass
-            done_one = next(as_completed(list(futures.keys())))
+            # ---- BrokenProcessPool guard --------------------------------
+            try:
+                done_one = next(as_completed(list(futures.keys())))
+            except BrokenProcessPool as exc:
+                print(f"\n[FATAL] Worker pool broken: {exc}", file=sys.stderr)
+                print("[FATAL] Flushing TSV and exiting with code 1 (wrapper will restart).",
+                      file=sys.stderr)
+                flush_tsv_atomic(tsv_path, tsv_rows)
+                log_fh.close()
+                sys.exit(1)
+            except Exception as exc:
+                print(f"\n[FATAL] Unexpected error in as_completed: {exc}", file=sys.stderr)
+                flush_tsv_atomic(tsv_path, tsv_rows)
+                log_fh.close()
+                sys.exit(1)
+            # -------------------------------------------------------------
             jd = futures.pop(done_one)
             try:
                 rec = done_one.result()
+            except BrokenProcessPool as e:
+                print(f"\n[FATAL] BrokenProcessPool on result(): {e}", file=sys.stderr)
+                flush_tsv_atomic(tsv_path, tsv_rows)
+                log_fh.close()
+                sys.exit(1)
             except Exception as e:
                 rec = {
                     "drive_id": "", "relpath": jd["relpath"], "folder": jd["folder"],

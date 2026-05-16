@@ -13,7 +13,7 @@
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:*; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self';">
 <link rel="preload" href="../data/catalog.sqlite" as="fetch" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -35,7 +35,7 @@
 
   <section class="mode-tabs" role="tablist">
     <button class="mode-tab active" data-mode="meta" role="tab" aria-selected="true">메타데이터 검색</button>
-    <button class="mode-tab disabled" data-mode="body" role="tab" aria-selected="false" title="추후 업데이트 예정">본문 검색 (준비 중)</button>
+    <button class="mode-tab" data-mode="body" role="tab" aria-selected="false" title="OCR 본문 전체 검색 (베타)">본문 검색</button>
   </section>
 
   <section class="search-bar">
@@ -66,6 +66,6 @@
 </footer>
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
-<script src="app.js" integrity="sha384-fV6HP26grdyNAkUp010LJ7nEb74ifgi47X58AIuo1EXvgMHtZ6qvmykV4gWviFwQ"></script>
+<script src="app.js" integrity="sha384-FX2lnG0m/y14vG93QH0JgLBMGGXXJjVtvlXCsZqa/oziLOBnBWUVb4sFBPKMNIV+"></script>
 </body>
 </html>

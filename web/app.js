@@ -10,6 +10,23 @@
 const DB_URL = "../data/catalog.sqlite";
 const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
 
+// ---- Body-search API (Step 2/3 of v0.2 search system) ----
+// The body-search backend (server/search_server.py) runs on the user's Mac.
+// Default points at the local dev server; once Cloudflare Tunnel is wired up
+// (Step 3), this can be overridden via localStorage["hcbs-search-api"]
+// or the ?api=<url> URL parameter.
+
+const SEARCH_API_DEFAULT = "http://127.0.0.1:8765";
+
+function getSearchApiUrl() {
+  var params = new URLSearchParams(window.location.search);
+  var fromUrl = params.get("api");
+  if (fromUrl) return fromUrl.replace(/\/+$/, "");
+  var fromStorage = localStorage.getItem("hcbs-search-api");
+  if (fromStorage) return fromStorage.replace(/\/+$/, "");
+  return SEARCH_API_DEFAULT;
+}
+
 // ---- Theme toggle (light / dark / auto) ----
 // JS controls data-theme attribute on <html>. CSS only defines :root (light) + [data-theme="dark"].
 
@@ -50,7 +67,7 @@ let db = null;
 let mode = "meta";
 let totalDocs = 0;
 let bodyDocs = 0;
-const BODY_SEARCH_ENABLED = false; // 본문 검색 비활성화 (서버 구축 전까지)
+const BODY_SEARCH_ENABLED = true; // v0.2: 외부 검색 서버 사용
 let debounceTimer = null;
 let acTimer = null;   // autocomplete debounce
 let acIndex = -1;     // currently highlighted autocomplete item
@@ -238,7 +255,8 @@ const AC_DEBOUNCE = 150;
 function runAutocomplete() {
   var q = qEl.value.trim();
 
-  if (!db || q.length < AC_MIN_CHARS) {
+  // Autocomplete is metadata-only (sql.js); skip in body mode.
+  if (mode === "body" || !db || q.length < AC_MIN_CHARS) {
     closeAc();
     return;
   }
@@ -418,11 +436,11 @@ function navigateAc(delta) {
 // ---- Search ----
 
 function runSearch() {
-  if (!db) return;
-  if (mode === "body" && !BODY_SEARCH_ENABLED) {
-    showBodyDisabledNotice();
+  if (mode === "body") {
+    runBodySearch();
     return;
   }
+  if (!db) return;
   var q = qEl.value.trim();
 
   if (!q) {
@@ -434,18 +452,14 @@ function runSearch() {
   var params = {};
   var like = "%" + escapeLike(q.toLowerCase()) + "%";
 
-  if (mode === "body") {
-    where.push("body_lower LIKE :q ESCAPE '\\'");
-  } else {
-    where.push(
-      "(lower(title) LIKE :q ESCAPE '\\' OR" +
-      " lower(authors) LIKE :q ESCAPE '\\' OR" +
-      " lower(filename) LIKE :q ESCAPE '\\' OR" +
-      " lower(coalesce(journal,'')) LIKE :q ESCAPE '\\' OR" +
-      " lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR" +
-      " lower(coalesce(keywords,'')) LIKE :q ESCAPE '\\')"
-    );
-  }
+  where.push(
+    "(lower(title) LIKE :q ESCAPE '\\' OR" +
+    " lower(authors) LIKE :q ESCAPE '\\' OR" +
+    " lower(filename) LIKE :q ESCAPE '\\' OR" +
+    " lower(coalesce(journal,'')) LIKE :q ESCAPE '\\' OR" +
+    " lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR" +
+    " lower(coalesce(keywords,'')) LIKE :q ESCAPE '\\')"
+  );
   params[":q"] = like;
 
   var sql = "SELECT id, drive_id, title, authors, year, folder," +
@@ -470,6 +484,163 @@ function runSearch() {
   }
 
   renderResults(rows, q);
+}
+
+// ---- Body search via external API (search_server.py) ----
+
+let bodySearchAbort = null;  // AbortController for in-flight body request
+
+async function runBodySearch() {
+  if (!BODY_SEARCH_ENABLED) {
+    showBodyDisabledNotice();
+    return;
+  }
+  var q = qEl.value.trim();
+  if (!q) {
+    showWelcome();
+    return;
+  }
+
+  // Cancel any in-flight request to avoid out-of-order results
+  if (bodySearchAbort) bodySearchAbort.abort();
+  bodySearchAbort = new AbortController();
+
+  setStatus("\uBCF8\uBB38 \uAC80\uC0C9 \uC911\u2026", true);
+  resultsEl.innerHTML = "";
+
+  var url = getSearchApiUrl() + "/api/search?q=" + encodeURIComponent(q) + "&limit=50";
+  try {
+    var resp = await fetch(url, { signal: bodySearchAbort.signal });
+    if (!resp.ok) {
+      var errText = await resp.text().catch(function () { return ""; });
+      throw new Error("HTTP " + resp.status + (errText ? " \u2014 " + errText : ""));
+    }
+    var data = await resp.json();
+    renderBodyResults(data, q);
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    console.error("Body search error:", e);
+    setStatus("", false);
+    var msg = document.createElement("div");
+    msg.className = "status-hint";
+    msg.appendChild(document.createTextNode(
+      "\uBCF8\uBB38 \uAC80\uC0C9 \uC11C\uBC84\uC5D0 \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. "
+    ));
+    var small = document.createElement("small");
+    small.textContent = "(" + url + ")";
+    msg.appendChild(small);
+    statusEl.appendChild(msg);
+  }
+}
+
+// Render an FTS5 snippet that contains <mark>\u2026</mark> tags.
+// Server returns plain text + literal <mark>/</mark> wrappers. To avoid XSS,
+// we split on those wrappers and build DOM nodes manually (textContent for
+// the body, <mark> element for highlights).
+function renderSnippet(el, snippetText) {
+  if (!snippetText) return;
+  var parts = snippetText.split(/(<mark>|<\/mark>)/);
+  var inMark = false;
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i];
+    if (p === "<mark>") { inMark = true; continue; }
+    if (p === "</mark>") { inMark = false; continue; }
+    if (!p) continue;
+    if (inMark) {
+      var m = document.createElement("mark");
+      m.textContent = p;
+      el.appendChild(m);
+    } else {
+      el.appendChild(document.createTextNode(p));
+    }
+  }
+}
+
+function renderBodyResults(data, q) {
+  resultsEl.innerHTML = "";
+
+  if (!data.hits || !data.hits.length) {
+    showBodyEmptyState(q);
+    return;
+  }
+
+  setStatus(
+    "\uBCF8\uBB38 \uAC80\uC0C9 \uACB0\uACFC " + data.hits.length + "\uAC74 \u00B7 " + data.took_ms + "ms",
+    false
+  );
+
+  for (var i = 0; i < data.hits.length; i++) {
+    var h = data.hits[i];
+    var card = document.createElement("article");
+    card.className = "card";
+
+    // Header (title + year)
+    var header = document.createElement("div");
+    header.className = "card-header";
+    var titleEl = document.createElement("h3");
+    titleEl.className = "card-title";
+    titleEl.textContent = h.title || h.filename || "(\uC81C\uBAA9 \uC5C6\uC74C)";
+    header.appendChild(titleEl);
+    if (h.year) {
+      var yearEl = document.createElement("span");
+      yearEl.className = "card-year";
+      yearEl.textContent = h.year;
+      header.appendChild(yearEl);
+    }
+    card.appendChild(header);
+
+    // Authors / folder line
+    if (h.authors) {
+      var au = document.createElement("div");
+      au.className = "card-authors";
+      au.textContent = h.authors;
+      card.appendChild(au);
+    }
+    var meta = document.createElement("div");
+    meta.className = "card-meta";
+    var folderSpan = document.createElement("span");
+    folderSpan.className = "card-journal";
+    folderSpan.textContent = h.folder || "";
+    meta.appendChild(folderSpan);
+    card.appendChild(meta);
+
+    // Body snippet
+    if (h.snippets && h.snippets.body) {
+      var snip = document.createElement("div");
+      snip.className = "card-snippet";
+      renderSnippet(snip, h.snippets.body);
+      card.appendChild(snip);
+    }
+
+    // Actions
+    var actions = document.createElement("div");
+    actions.className = "card-actions";
+    var btns = document.createElement("div");
+    btns.className = "card-buttons";
+    if (h.view_url) {
+      var a = document.createElement("a");
+      a.className = "btn-primary";
+      a.href = h.view_url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "Drive\uC5D0\uC11C \uC5F4\uAE30 \u2197";
+      btns.appendChild(a);
+    } else {
+      var ns = document.createElement("span");
+      ns.className = "no-drive";
+      ns.textContent = "Drive ID \uC5C6\uC74C";
+      btns.appendChild(ns);
+    }
+    actions.appendChild(btns);
+
+    var score = document.createElement("span");
+    score.className = "card-size";
+    score.textContent = "score " + h.score.toFixed(2) + " \u00B7 " + (h.source || "uni");
+    actions.appendChild(score);
+
+    card.appendChild(actions);
+    resultsEl.appendChild(card);
+  }
 }
 
 // ---- Render ----
