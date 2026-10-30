@@ -113,6 +113,14 @@ GitHub Pages가 자동으로 새 catalog를 배포한다.
 
 스캔본 PDF의 본문 검색을 위해, 백그라운드에서 OCR을 수행하고 그 결과를 카탈로그에 합치는 별도 에이전트가 있다 (`indexer/ocr_agent.py`). 한 번 OCR된 파일은 다시 처리하지 않으므로 며칠~몇 주 동안 자유롭게 멈췄다 다시 시작해도 된다.
 
+> **📊 1차 패스 완료 (2026-05-16)**: 25,941개 PDF 중 **16,726건 (64.5%)** 본문 추출 완료, 총 **23억 자** 인덱싱. 상세 보고서: [data/OCR_PASS1_REPORT.md](data/OCR_PASS1_REPORT.md), 요약: [data/OCR_PASS1_SUMMARY.json](data/OCR_PASS1_SUMMARY.json).
+
+### 새 옵션 (1차 패스에서 도입)
+
+- `--skip-failed-transient`: TSV의 FAILED_TRANSIENT는 건너뛰고 미처리 파일만 진행. 같은 파일에서 시간 낭비 방지.
+- `--sort-by-size`: 작은 파일부터 처리. 시작 며칠 안에 라이브러리의 70%를 빠르게 커버.
+- `run_ocr.sh`: 자동 재시작 wrapper. 에이전트가 예기치 못한 이유로 죽어도 30초 후 부활. `nohup bash run_ocr.sh > /dev/null &`로 실행.
+
 ### 데이터 3계층
 
 1. **Sidecar (`data/ocr_text/<bb>/<drive_id>.txt`)** — 정본. 헤더 (title/authors/year/doi/lang/pages/engine) + 본문. 한 파일에 sidecar 하나, 존재하면 절대 재처리 안 함.

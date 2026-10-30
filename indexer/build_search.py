@@ -253,7 +253,8 @@ def upsert_doc(con: sqlite3.Connection, doc: dict) -> None:
     )
 
 
-def build(incremental: bool = True, rebuild: bool = False) -> int:
+def build(incremental: bool = True, rebuild: bool = False,
+          refresh_ids: set | None = None) -> int:
     started = time.time()
     print(f"[start] mode={'rebuild' if rebuild else ('incremental' if incremental else 'full')}")
 
@@ -265,6 +266,10 @@ def build(incremental: bool = True, rebuild: bool = False) -> int:
     print(f"[catalog] loaded {len(meta):,} documents")
 
     skip_ids = existing_drive_ids(con_search) if incremental and not rebuild else set()
+    if refresh_ids:
+        n_before = len(skip_ids)
+        skip_ids -= refresh_ids
+        print(f"[refresh-ids] {n_before - len(skip_ids):,} docs will be force-refreshed")
     if skip_ids:
         print(f"[incremental] {len(skip_ids):,} docs already in search.sqlite, will skip")
 
@@ -424,6 +429,9 @@ def main() -> int:
                    help="run a sanity-check FTS query against both indexes")
     ap.add_argument("--limit", type=int, default=5,
                     help="rows for --query (default 5)")
+    ap.add_argument("--refresh-ids", default=None, metavar="FILE",
+                    help="file with drive_ids (one per line) to force-refresh "
+                         "even if already indexed (implies incremental)")
     args = ap.parse_args()
 
     if args.status:
@@ -434,7 +442,12 @@ def main() -> int:
     # Default: incremental
     rebuild = args.rebuild
     incremental = args.incremental or (not rebuild)
-    return 0 if build(incremental=incremental, rebuild=rebuild) >= 0 else 1
+    refresh_ids = None
+    if args.refresh_ids:
+        with open(args.refresh_ids, "r", encoding="utf-8") as f:
+            refresh_ids = {line.strip() for line in f if line.strip()}
+    return 0 if build(incremental=incremental, rebuild=rebuild,
+                      refresh_ids=refresh_ids) >= 0 else 1
 
 
 if __name__ == "__main__":

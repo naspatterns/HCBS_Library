@@ -425,15 +425,26 @@ def process_one(args: tuple) -> dict:
     started_at = _now_iso()
     t0 = time.time()
 
-    # 0. drive_id (must succeed; without it we have no stable key)
+    # 0. Pre-warm Google Drive cache: reading 1 byte forces Drive for Desktop
+    # to download metadata + start streaming the file. Without this, very large
+    # files (>500MB) often have missing xattr at first xattr -p call.
+    try:
+        with open(job.path, "rb") as _f:
+            _f.read(1)
+    except (IOError, OSError):
+        pass
+
+    # 1. drive_id (must succeed; without it we have no stable key)
     drive_id = get_drive_file_id(job.path)
     if not drive_id:
+        # xattr-missing은 Drive 캐시가 늦은 일시적 상태일 가능성이 큼.
+        # PERMANENT 대신 TRANSIENT로 분류해 다음 라운드에서 재시도되게 함.
         return {
             "drive_id": "", "relpath": job.relpath, "folder": job.folder,
             "filename": job.path.name,
             "size_mb": round(job.size / 1e6, 2),
-            "status": STATUS_FAILED_PERMANENT,
-            "error": "no drive_id (xattr missing)",
+            "status": STATUS_FAILED_TRANSIENT,
+            "error": "no drive_id (xattr missing — Drive cache lag)",
             "started_at": started_at,
             "completed_at": _now_iso(),
             "duration_sec": round(time.time() - t0, 2),

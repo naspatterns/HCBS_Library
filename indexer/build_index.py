@@ -436,6 +436,9 @@ def main() -> int:
                     help="Stop after N files (debugging)")
     ap.add_argument("--no-body", action="store_true",
                     help="Strip body/body_lower (for public deployment)")
+    ap.add_argument("--refresh-ids", default=None, metavar="FILE",
+                    help="File with drive_ids (one per line) to force-refresh "
+                         "from sidecars even if the PDF is unchanged")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="Print each file as it's processed")
     args = ap.parse_args()
@@ -456,6 +459,12 @@ def main() -> int:
             "SELECT id, mtime, size, is_deleted, length(coalesce(body,'')) FROM documents"
         )
     }
+
+    refresh_ids: set[str] = set()
+    if args.refresh_ids:
+        with open(args.refresh_ids, "r", encoding="utf-8") as f:
+            refresh_ids = {line.strip() for line in f if line.strip()}
+        print(f"[refresh-ids] {len(refresh_ids):,} drive_ids will be force-refreshed")
 
     seen_keys: set[str] = set()
     stats = {
@@ -499,6 +508,7 @@ def main() -> int:
             and prev[2] == 0
             and not args.full
             and not (prev[3] == 0 and sidecar_available)
+            and not (drive_id is not None and drive_id in refresh_ids)
         )
         if unchanged:
             stats["skipped"] += 1
