@@ -9,6 +9,8 @@
 # - 로마자 3자 이하·한글/한자 1자인 표기(PV, NB)는 검색어로 쳤을 때만 인식되고,
 #   그 표기로 다른 자료를 넓게 찾지는 않는다(너무 많이 걸리기 때문).
 #   로마자 2자 이하 약호는 대소문자까지 똑같이 쳐야 인식된다 (PV 는 되고 pv 는 안 됨).
+# - 산스크리트·팔리 표기의 한글 된소리 음사(짠드라끼르띠, 쁘라마나바릇띠까)는
+#   `python tools/alias_tense.py --write` 가 줄 끝에 자동으로 더한다. 새 줄을 넣은 뒤 다시 돌리면 된다.
 # - '#' 으로 시작하는 줄은 무시된다. 고친 뒤 `python indexer/build_index.py --derived-only`.
 #
 # 초안(2026-12-05): 자동 작성. 틀린 줄은 지우고, 빠진 표기는 더해 주세요.
@@ -16,43 +18,43 @@
 # ===== 인물: 인도 불교 =====
 인물	Nāgārjuna | 龍樹 | 竜樹 | 나가르주나 | ナーガールジュナ | klu sgrub
 인물	Āryadeva | 提婆 | 聖提婆 | 聖天 | 아리야데바 | アーリヤデーヴァ | 'phags pa lha
-인물	Buddhapālita | 佛護 | 仏護 | 붓다팔리타 | ブッダパーリタ | sangs rgyas bskyangs
-인물	Bhāviveka | Bhavya | Bhāvaviveka | 清辯 | 清弁 | 바비베카 | 바바비베카 | バーヴィヴェーカ | legs ldan 'byed
-인물	Candrakīrti | 月稱 | 月称 | 찬드라키르티 | チャンドラキールティ | zla ba grags pa
-인물	Śāntideva | 寂天 | 샨티데바 | シャーンティデーヴァ | zhi ba lha
+인물	Buddhapālita | 佛護 | 仏護 | 붓다팔리타 | ブッダパーリタ | sangs rgyas bskyangs | 붓다빨리따
+인물	Bhāviveka | Bhavya | Bhāvaviveka | 清辯 | 清弁 | 바비베카 | 바바비베카 | バーヴィヴェーカ | legs ldan 'byed | 바비베까 | 바뱌 | 바바비베까
+인물	Candrakīrti | 月稱 | 月称 | 찬드라키르티 | チャンドラキールティ | zla ba grags pa | 짠드라끼르띠
+인물	Śāntideva | 寂天 | 샨티데바 | シャーンティデーヴァ | zhi ba lha | 샨띠데바
 인물	Jñānagarbha | 智藏 | 즈냐나가르바 | ジュニャーナガルバ | ye shes snying po
-인물	Śāntarakṣita | 寂護 | 샨타락쉬타 | 샨타라크쉬타 | シャーンタラクシタ | zhi ba 'tsho
-인물	Kamalaśīla | 蓮華戒 | 카말라쉴라 | カマラシーラ | ka ma la shI la
+인물	Śāntarakṣita | 寂護 | 샨타락쉬타 | 샨타라크쉬타 | シャーンタラクシタ | zhi ba 'tsho | 샨따라끄쉬따
+인물	Kamalaśīla | 蓮華戒 | 카말라쉴라 | カマラシーラ | ka ma la shI la | 까말라쉴라
 인물	Haribhadra | 師子賢 | 하리바드라 | ハリバドラ | seng ge bzang po
-인물	Atiśa | Dīpaṃkaraśrījñāna | 阿底峡 | 아티샤 | アティシャ | jo bo rje
-인물	Maitreya | 彌勒 | 弥勒 | 마이트레야 | マイトレーヤ | byams pa
+인물	Atiśa | Dīpaṃkaraśrījñāna | 阿底峡 | 아티샤 | アティシャ | jo bo rje | 아띠샤 | 디빵까라슈리즈냐나
+인물	Maitreya | 彌勒 | 弥勒 | 마이트레야 | マイトレーヤ | byams pa | 마이뜨레야
 인물	Asaṅga | 無著 | 無着 | 아상가 | アサンガ | thogs med
 인물	Vasubandhu | 世親 | 天親 | 바수반두 | ヴァスバンドゥ | dbyig gnyen
-인물	Sthiramati | 安慧 | 스티라마티 | スティラマティ | blo gros brtan pa
-인물	Dharmapāla | 護法 | 다르마팔라 | ダルマパーラ
-인물	Dignāga | Diṅnāga | 陳那 | 디그나가 | ディグナーガ | phyogs kyi glang po
-인물	Dharmakīrti | 法稱 | 法称 | 다르마키르티 | ダルマキールティ | chos kyi grags pa
+인물	Sthiramati | 安慧 | 스티라마티 | スティラマティ | blo gros brtan pa | 스티라마띠
+인물	Dharmapāla | 護法 | 다르마팔라 | ダルマパーラ | 다르마빨라
+인물	Dignāga | Diṅnāga | 陳那 | 디그나가 | ディグナーガ | phyogs kyi glang po | 딩나가
+인물	Dharmakīrti | 法稱 | 法称 | 다르마키르티 | ダルマキールティ | chos kyi grags pa | 다르마끼르띠
 인물	Devendrabuddhi | 帝釋慧 | 데벤드라붓디 | lha dbang blo
-인물	Śākyabuddhi | 釋迦慧 | 샤캬붓디 | shAkya blo
-인물	Dharmottara | 法上 | 다르못타라 | ダルモーッタラ | chos mchog
-인물	Prajñākaragupta | 智作護 | 프라즈냐카라굽타 | プラジュニャーカラグプタ | shes rab 'byung gnas sbas pa
-인물	Jñānaśrīmitra | 즈냐나슈리미트라 | ジュニャーナシュリーミトラ
-인물	Ratnakīrti | 라트나키르티 | ラトナキールティ
-인물	Ratnākaraśānti | 라트나카라샨티 | ラトナーカラシャーンティ | rin chen 'byung gnas zhi ba
-인물	Mokṣākaragupta | 목샤카라굽타 | モークシャーカラグプタ
-인물	Jitāri | 지타리 | ジターリ | dgra las rgyal ba
-인물	Śubhagupta | 善護 | 슈바굽타 | dge srung
-인물	Arcaṭa | 아르차타 | アルチャタ
-인물	Karṇakagomin | 카르나카고민
+인물	Śākyabuddhi | 釋迦慧 | 샤캬붓디 | shAkya blo | 샤꺄붓디
+인물	Dharmottara | 法上 | 다르못타라 | ダルモーッタラ | chos mchog | 다르못따라
+인물	Prajñākaragupta | 智作護 | 프라즈냐카라굽타 | プラジュニャーカラグプタ | shes rab 'byung gnas sbas pa | 쁘라즈냐까라굽따
+인물	Jñānaśrīmitra | 즈냐나슈리미트라 | ジュニャーナシュリーミトラ | 즈냐나슈리미뜨라
+인물	Ratnakīrti | 라트나키르티 | ラトナキールティ | 라뜨나끼르띠
+인물	Ratnākaraśānti | 라트나카라샨티 | ラトナーカラシャーンティ | rin chen 'byung gnas zhi ba | 라뜨나까라샨띠
+인물	Mokṣākaragupta | 목샤카라굽타 | モークシャーカラグプタ | 모끄샤까라굽따
+인물	Jitāri | 지타리 | ジターリ | dgra las rgyal ba | 지따리
+인물	Śubhagupta | 善護 | 슈바굽타 | dge srung | 슈바굽따
+인물	Arcaṭa | 아르차타 | アルチャタ | 아르짜따
+인물	Karṇakagomin | 카르나카고민 | 까르나까고민
 인물	Manorathanandin | 마노라타난딘
 인물	Yamāri | 야마리
 인물	Saṅghabhadra | 衆賢 | 상가바드라 | サンガバドラ | 'dus bzang
-인물	Yaśomitra | 稱友 | 야쇼미트라 | ヤショーミトラ
+인물	Yaśomitra | 稱友 | 야쇼미트라 | ヤショーミトラ | 야쇼미뜨라
 인물	Harivarman | 訶梨跋摩 | 하리바르만
 인물	Aśvaghoṣa | 馬鳴 | 아슈바고샤 | アシュヴァゴーシャ | rta dbyangs
 인물	Buddhaghosa | 佛音 | 붓다고사 | ブッダゴーサ
-인물	Paramārtha | 眞諦 | 真諦 | 파라마르타
-인물	Kumārajīva | 鳩摩羅什 | 羅什 | 쿠마라지바 | 구마라집
+인물	Paramārtha | 眞諦 | 真諦 | 파라마르타 | 빠라마르타
+인물	Kumārajīva | 鳩摩羅什 | 羅什 | 쿠마라지바 | 구마라집 | 꾸마라지바
 인물	Xuanzang | 玄奘 | 현장 | 玄奘三蔵
 인물	Kuiji | 窺基 | 규기 | 慈恩
 인물	Wŏnhyo | Wonhyo | 元曉 | 元暁 | 원효
@@ -60,262 +62,262 @@
 인물	Kūkai | 空海 | 弘法大師 | 구카이
 인물	Tsong kha pa | Tsongkhapa | 宗喀巴 | 쫑카파 | 총카파 | ツォンカパ | blo bzang grags pa
 인물	Bu ston | Buton | 부뙨 | プトゥン | bu ston rin chen grub
-인물	Tāranātha | 타라나타 | ターラナータ
+인물	Tāranātha | 타라나타 | ターラナータ | 따라나타
 인물	Sa skya Paṇḍita | Sakya Pandita | 사꺄 빤디따 | サキャ・パンディタ | kun dga' rgyal mtshan
 인물	rGyal tshab | Gyaltsab | 걜찹 | rgyal tshab dar ma rin chen
 인물	mKhas grub | Khedrup | 캐둡 | mkhas grub dge legs dpal bzang
 
 # ===== 인물: 인도 철학 (비불교) =====
-인물	Śaṅkara | Śaṅkarācārya | 샹카라 | シャンカラ
-인물	Kumārila | Kumārilabhaṭṭa | 쿠마릴라 | クマーリラ
-인물	Prabhākara | 프라바카라 | プラバーカラ
+인물	Śaṅkara | Śaṅkarācārya | 샹카라 | シャンカラ | 샹까라 | 샹까라짜리야
+인물	Kumārila | Kumārilabhaṭṭa | 쿠마릴라 | クマーリラ | 꾸마릴라 | 꾸마릴라밧따
+인물	Prabhākara | 프라바카라 | プラバーカラ | 쁘라바까라
 인물	Maṇḍanamiśra | Maṇḍana Miśra | 만다나미슈라 | マンダナミシュラ
-인물	Śabara | Śabarasvāmin | 샤바라 | シャバラ
-인물	Bhartṛhari | 바르트리하리 | バルトリハリ
-인물	Pāṇini | 파니니 | パーニニ
-인물	Patañjali | 파탄잘리 | パタンジャリ
-인물	Kātyāyana | 카티야야나 | カーティヤーヤナ
-인물	Gauḍapāda | 가우다파다 | ガウダパーダ
-인물	Īśvarakṛṣṇa | 自在黒 | 이슈바라크리슈나 | イーシュヴァラクリシュナ
-인물	Vācaspatimiśra | Vācaspati Miśra | 바차스파티미슈라 | ヴァーチャスパティミシュラ
-인물	Uddyotakara | 웃됴타카라 | ウッディヨータカラ
-인물	Vātsyāyana | Pakṣilasvāmin | 바츠야야나 | ヴァーツヤーヤナ
-인물	Jayantabhaṭṭa | Jayanta Bhaṭṭa | 자얀타 | ジャヤンタ
+인물	Śabara | Śabarasvāmin | 샤바라 | シャバラ | 샤바라스바민
+인물	Bhartṛhari | 바르트리하리 | バルトリハリ | 바르뜨리하리
+인물	Pāṇini | 파니니 | パーニニ | 빠니니
+인물	Patañjali | 파탄잘리 | パタンジャリ | 빠딴잘리
+인물	Kātyāyana | 카티야야나 | カーティヤーヤナ | 까땨야나
+인물	Gauḍapāda | 가우다파다 | ガウダパーダ | 가우다빠다
+인물	Īśvarakṛṣṇa | 自在黒 | 이슈바라크리슈나 | イーシュヴァラクリシュナ | 이슈바라끄리슈나
+인물	Vācaspatimiśra | Vācaspati Miśra | 바차스파티미슈라 | ヴァーチャスパティミシュラ | 바짜스빠띠미슈라
+인물	Uddyotakara | 웃됴타카라 | ウッディヨータカラ | 웃됴따까라
+인물	Vātsyāyana | Pakṣilasvāmin | 바츠야야나 | ヴァーツヤーヤナ | 바뜨샤야나 | 빠끄쉴라스바민
+인물	Jayantabhaṭṭa | Jayanta Bhaṭṭa | 자얀타 | ジャヤンタ | 자얀따밧따
 인물	Udayana | 우다야나 | ウダヤナ
 인물	Gaṅgeśa | 강게샤 | ガンゲーシャ
-인물	Praśastapāda | 프라샤스타파다 | プラシャスタパーダ
-인물	Kaṇāda | 카나다 | カナーダ
-인물	Abhinavagupta | 아비나바굽타 | アビナヴァグプタ
-인물	Kṣemarāja | 크셰마라자 | クシェーマラージャ
-인물	Utpaladeva | 우트팔라데바 | ウトパラデーヴァ
+인물	Praśastapāda | 프라샤스타파다 | プラシャスタパーダ | 쁘라샤스따빠다
+인물	Kaṇāda | 카나다 | カナーダ | 까나다
+인물	Abhinavagupta | 아비나바굽타 | アビナヴァグプタ | 아비나바굽따
+인물	Kṣemarāja | 크셰마라자 | クシェーマラージャ | 끄셰마라자
+인물	Utpaladeva | 우트팔라데바 | ウトパラデーヴァ | 웃빨라데바
 인물	Rāmānuja | 라마누자 | ラーマーヌジャ
 인물	Madhva | 마드바 | マドヴァ
 인물	Mādhava | Sāyaṇa-Mādhava | 마다바
-인물	Kālidāsa | 칼리다사 | カーリダーサ
-인물	Kauṭilya | Cāṇakya | 카우틸랴 | カウティリヤ
-인물	Caraka | 차라카 | チャラカ
-인물	Suśruta | 수슈루타 | スシュルタ
+인물	Kālidāsa | 칼리다사 | カーリダーサ | 깔리다사
+인물	Kauṭilya | Cāṇakya | 카우틸랴 | カウティリヤ | 까우띨랴 | 짜나꺄
+인물	Caraka | 차라카 | チャラカ | 짜라까
+인물	Suśruta | 수슈루타 | スシュルタ | 수슈루따
 인물	Haribhadrasūri | 하리바드라수리
-인물	Hemacandra | 헤마찬드라 | ヘーマチャンドラ
-인물	Akalaṅka | 아칼랑카
-인물	Umāsvāti | 우마스바티 | ウマースヴァーティ
+인물	Hemacandra | 헤마찬드라 | ヘーマチャンドラ | 헤마짠드라
+인물	Akalaṅka | 아칼랑카 | 아깔랑까
+인물	Umāsvāti | 우마스바티 | ウマースヴァーティ | 우마스바띠
 인물	Somadeva | 소마데바 | ソーマデーヴァ
-인물	Kṣemendra | 크셰멘드라 | クシェーメーンドラ
+인물	Kṣemendra | 크셰멘드라 | クシェーメーンドラ | 끄셰멘드라
 
 # ===== 문헌: 중관 =====
-문헌	Mūlamadhyamakakārikā | MMK | Madhyamakakārikā | Madhyamakaśāstra | 中論 | 中論頌 | 根本中頌 | 중론 | 근본중송 | dbu ma rtsa ba | rtsa ba shes rab
-문헌	Vigrahavyāvartanī | VV | 廻諍論 | 회쟁론 | rtsod pa bzlog pa
-문헌	Śūnyatāsaptati | 空七十論 | 공칠십론 | stong nyid bdun cu pa
-문헌	Yuktiṣaṣṭikā | 六十頌如理論 | 육십송여리론 | rigs pa drug cu pa
-문헌	Vaidalyaprakaraṇa | Vaidalyasūtra | 廣破論 | 광파론 | zhib mo rnam 'thag
-문헌	Ratnāvalī | 寶行王正論 | 宝行王正論 | 보행왕정론 | 라트나발리 | rin chen phreng ba
-문헌	Suhṛllekha | 勸誡王頌 | 권계왕송 | bshes pa'i spring yig
-문헌	Dvādaśamukhaśāstra | 十二門論 | 십이문론
-문헌	Mahāprajñāpāramitopadeśa | Dazhidulun | 大智度論 | 대지도론
-문헌	Daśabhūmikavibhāṣā | 十住毘婆沙論 | 십주비바사론
-문헌	Catuḥśataka | CŚ | 四百論 | 사백론 | bzhi brgya pa
-문헌	Śataśāstra | 百論 | 백론
-문헌	Prajñāpradīpa | PP | 般若燈論 | 般若灯論 | 반야등론 | shes rab sgron ma
-문헌	Madhyamakahṛdaya | Madhyamakahṛdayakārikā | MHK | 中觀心論 | 중관심론 | dbu ma'i snying po
-문헌	Tarkajvālā | TJ | 思擇炎 | 사택염 | rtog ge 'bar ba
-문헌	Karatalaratna | 大乘掌珍論 | 掌珍論 | 장진론 | 대승장진론
-문헌	Madhyamakaratnapradīpa | MRP | 中觀寶燈論 | dbu ma rin po che'i sgron ma
-문헌	Prasannapadā | Pras | 明句論 | 淨明句論 | 명구론 | 정명구론 | tshig gsal
-문헌	Madhyamakāvatāra | MA | 入中論 | 입중론 | dbu ma la 'jug pa
-문헌	Bodhicaryāvatāra | BCA | Bodhisattvacaryāvatāra | 入菩提行論 | 入菩薩行論 | 입보리행론 | 입보살행론 | spyod 'jug
-문헌	Śikṣāsamuccaya | 大乘集菩薩學論 | 학처집성 | 대승집보살학론 | bslab pa kun las btus pa
-문헌	Satyadvayavibhaṅga | SDV | 二諦分別論 | 이제분별론 | bden gnyis rnam 'byed
-문헌	Madhyamakālaṃkāra | 中觀莊嚴論 | 중관장엄론 | dbu ma rgyan
-문헌	Madhyamakāloka | 中觀光明論 | 중관광명론 | dbu ma snang ba
-문헌	Tattvasaṃgraha | Tattvasaṅgraha | TS | 攝眞實論 | 真理綱要 | 섭진실론 | 진리강요 | de kho na nyid bsdus pa
-문헌	Tattvasaṃgrahapañjikā | TSP | 攝眞實論釋 | de kho na nyid bsdus pa'i dka' 'grel
-문헌	Bhāvanākrama | 修習次第 | 수습차제 | sgom rim
-문헌	Abhisamayālaṃkāra | AA | 現觀莊嚴論 | 現観荘厳論 | 현관장엄론 | mngon rtogs rgyan
-문헌	Abhisamayālaṃkārālokā | AAĀ | 現觀莊嚴光明 | 현관장엄광명
-문헌	Bodhipathapradīpa | 菩提道燈論 | 보리도등론 | byang chub lam sgron
-문헌	Satyadvayāvatāra | SDA | 入二諦論 | 입이제론
+문헌	Mūlamadhyamakakārikā | MMK | Madhyamakakārikā | Madhyamakaśāstra | 中論 | 中論頌 | 根本中頌 | 중론 | 근본중송 | dbu ma rtsa ba | rtsa ba shes rab | 물라마댜마까까리까 | 마댜마까까리까 | 마댜마까샤스뜨라
+문헌	Vigrahavyāvartanī | VV | 廻諍論 | 회쟁론 | rtsod pa bzlog pa | 비그라하뱌바르따니
+문헌	Śūnyatāsaptati | 空七十論 | 공칠십론 | stong nyid bdun cu pa | 슈냐따삽따띠
+문헌	Yuktiṣaṣṭikā | 六十頌如理論 | 육십송여리론 | rigs pa drug cu pa | 육띠샤슈띠까
+문헌	Vaidalyaprakaraṇa | Vaidalyasūtra | 廣破論 | 광파론 | zhib mo rnam 'thag | 바이달랴쁘라까라나 | 바이달랴수뜨라
+문헌	Ratnāvalī | 寶行王正論 | 宝行王正論 | 보행왕정론 | 라트나발리 | rin chen phreng ba | 라뜨나발리
+문헌	Suhṛllekha | 勸誡王頌 | 권계왕송 | bshes pa'i spring yig | 수흐릴레카
+문헌	Dvādaśamukhaśāstra | 十二門論 | 십이문론 | 드바다샤무카샤스뜨라
+문헌	Mahāprajñāpāramitopadeśa | Dazhidulun | 大智度論 | 대지도론 | 마하쁘라즈냐빠라미또빠데샤
+문헌	Daśabhūmikavibhāṣā | 十住毘婆沙論 | 십주비바사론 | 다샤부미까비바샤
+문헌	Catuḥśataka | CŚ | 四百論 | 사백론 | bzhi brgya pa | 짜뚜샤따까
+문헌	Śataśāstra | 百論 | 백론 | 샤따샤스뜨라
+문헌	Prajñāpradīpa | PP | 般若燈論 | 般若灯論 | 반야등론 | shes rab sgron ma | 쁘라즈냐쁘라디빠
+문헌	Madhyamakahṛdaya | Madhyamakahṛdayakārikā | MHK | 中觀心論 | 중관심론 | dbu ma'i snying po | 마댜마까흐리다야 | 마댜마까흐리다야까리까
+문헌	Tarkajvālā | TJ | 思擇炎 | 사택염 | rtog ge 'bar ba | 따르까즈발라
+문헌	Karatalaratna | 大乘掌珍論 | 掌珍論 | 장진론 | 대승장진론 | 까라딸라라뜨나
+문헌	Madhyamakaratnapradīpa | MRP | 中觀寶燈論 | dbu ma rin po che'i sgron ma | 마댜마까라뜨나쁘라디빠
+문헌	Prasannapadā | Pras | 明句論 | 淨明句論 | 명구론 | 정명구론 | tshig gsal | 쁘라산나빠다
+문헌	Madhyamakāvatāra | MA | 入中論 | 입중론 | dbu ma la 'jug pa | 마댜마까바따라
+문헌	Bodhicaryāvatāra | BCA | Bodhisattvacaryāvatāra | 入菩提行論 | 入菩薩行論 | 입보리행론 | 입보살행론 | spyod 'jug | 보디짜리야바따라 | 보디삿뜨바짜리야바따라
+문헌	Śikṣāsamuccaya | 大乘集菩薩學論 | 학처집성 | 대승집보살학론 | bslab pa kun las btus pa | 쉬끄샤사뭇짜야
+문헌	Satyadvayavibhaṅga | SDV | 二諦分別論 | 이제분별론 | bden gnyis rnam 'byed | 사땨드바야비방가
+문헌	Madhyamakālaṃkāra | 中觀莊嚴論 | 중관장엄론 | dbu ma rgyan | 마댜마깔랑까라
+문헌	Madhyamakāloka | 中觀光明論 | 중관광명론 | dbu ma snang ba | 마댜마깔로까
+문헌	Tattvasaṃgraha | Tattvasaṅgraha | TS | 攝眞實論 | 真理綱要 | 섭진실론 | 진리강요 | de kho na nyid bsdus pa | 땃뜨바상그라하
+문헌	Tattvasaṃgrahapañjikā | TSP | 攝眞實論釋 | de kho na nyid bsdus pa'i dka' 'grel | 땃뜨바상그라하빤지까
+문헌	Bhāvanākrama | 修習次第 | 수습차제 | sgom rim | 바바나끄라마
+문헌	Abhisamayālaṃkāra | AA | 現觀莊嚴論 | 現観荘厳論 | 현관장엄론 | mngon rtogs rgyan | 아비사마얄랑까라
+문헌	Abhisamayālaṃkārālokā | AAĀ | 現觀莊嚴光明 | 현관장엄광명 | 아비사마얄랑까랄로까
+문헌	Bodhipathapradīpa | 菩提道燈論 | 보리도등론 | byang chub lam sgron | 보디빠타쁘라디빠
+문헌	Satyadvayāvatāra | SDA | 入二諦論 | 입이제론 | 사땨드바야바따라
 문헌	Lam rim chen mo | Lamrim | 菩提道次第廣論 | 菩提道次第論 | 보리도차제론 | 람림
 
 # ===== 문헌: 유식·여래장 =====
-문헌	Yogācārabhūmi | YBh | 瑜伽師地論 | 瑜伽論 | 유가사지론 | 유가론 | rnal 'byor spyod pa'i sa
-문헌	Bodhisattvabhūmi | BoBh | 菩薩地 | 보살지 | byang chub sems dpa'i sa
-문헌	Śrāvakabhūmi | ŚrBh | 聲聞地 | 声聞地 | 성문지 | nyan thos kyi sa
-문헌	Mahāyānasūtrālaṃkāra | MSA | 大乘莊嚴經論 | 大乗荘厳経論 | 대승장엄경론 | mdo sde rgyan
-문헌	Madhyāntavibhāga | MAV | 中邊分別論 | 辯中邊論 | 중변분별론 | 변중변론 | dbus mtha' rnam 'byed
-문헌	Dharmadharmatāvibhāga | 法法性分別論 | 법법성분별론 | chos dang chos nyid rnam 'byed
-문헌	Ratnagotravibhāga | RGV | Uttaratantra | 寶性論 | 宝性論 | 究竟一乘寶性論 | 보성론 | rgyud bla ma
-문헌	Mahāyānasaṃgraha | MSg | 攝大乘論 | 摂大乗論 | 섭대승론 | theg bsdus
-문헌	Abhidharmasamuccaya | AS | 大乘阿毘達磨集論 | 阿毘達磨集論 | 아비달마집론 | 대승아비달마집론 | mngon pa kun btus
-문헌	Viṃśikā | Viṃśatikā | 唯識二十論 | 二十論 | 유식이십론 | nyi shu pa
-문헌	Triṃśikā | 唯識三十頌 | 三十頌 | 유식삼십송 | sum cu pa
-문헌	Trisvabhāvanirdeśa | 三性論 | 삼성론
-문헌	Karmasiddhiprakaraṇa | 大乘成業論 | 成業論 | 성업론
-문헌	Pañcaskandhaka | Pañcaskandhaprakaraṇa | 大乘五蘊論 | 五蘊論 | 오온론
-문헌	Vyākhyāyukti | 釋軌論 | 석궤론 | rnam bshad rigs pa
+문헌	Yogācārabhūmi | YBh | 瑜伽師地論 | 瑜伽論 | 유가사지론 | 유가론 | rnal 'byor spyod pa'i sa | 요가짜라부미
+문헌	Bodhisattvabhūmi | BoBh | 菩薩地 | 보살지 | byang chub sems dpa'i sa | 보디삿뜨바부미
+문헌	Śrāvakabhūmi | ŚrBh | 聲聞地 | 声聞地 | 성문지 | nyan thos kyi sa | 슈라바까부미
+문헌	Mahāyānasūtrālaṃkāra | MSA | 大乘莊嚴經論 | 大乗荘厳経論 | 대승장엄경론 | mdo sde rgyan | 마하야나수뜨랄랑까라
+문헌	Madhyāntavibhāga | MAV | 中邊分別論 | 辯中邊論 | 중변분별론 | 변중변론 | dbus mtha' rnam 'byed | 마댠따비바가
+문헌	Dharmadharmatāvibhāga | 法法性分別論 | 법법성분별론 | chos dang chos nyid rnam 'byed | 다르마다르마따비바가
+문헌	Ratnagotravibhāga | RGV | Uttaratantra | 寶性論 | 宝性論 | 究竟一乘寶性論 | 보성론 | rgyud bla ma | 라뜨나고뜨라비바가 | 웃따라딴뜨라
+문헌	Mahāyānasaṃgraha | MSg | 攝大乘論 | 摂大乗論 | 섭대승론 | theg bsdus | 마하야나상그라하
+문헌	Abhidharmasamuccaya | AS | 大乘阿毘達磨集論 | 阿毘達磨集論 | 아비달마집론 | 대승아비달마집론 | mngon pa kun btus | 아비다르마사뭇짜야
+문헌	Viṃśikā | Viṃśatikā | 唯識二十論 | 二十論 | 유식이십론 | nyi shu pa | 빔쉬까 | 빔샤띠까
+문헌	Triṃśikā | 唯識三十頌 | 三十頌 | 유식삼십송 | sum cu pa | 뜨림쉬까
+문헌	Trisvabhāvanirdeśa | 三性論 | 삼성론 | 뜨리스바바바니르데샤
+문헌	Karmasiddhiprakaraṇa | 大乘成業論 | 成業論 | 성업론 | 까르마싯디쁘라까라나
+문헌	Pañcaskandhaka | Pañcaskandhaprakaraṇa | 大乘五蘊論 | 五蘊論 | 오온론 | 빤짜스깐다까 | 빤짜스깐다쁘라까라나
+문헌	Vyākhyāyukti | 釋軌論 | 석궤론 | rnam bshad rigs pa | 뱌캬육띠
 문헌	Cheng weishi lun | Vijñaptimātratāsiddhi | 成唯識論 | 성유식론
-문헌	Ālambanaparīkṣā | ĀP | 觀所緣緣論 | 観所縁縁論 | 관소연연론 | dmigs pa brtag pa
-문헌	Saṃdhinirmocanasūtra | SNS | 解深密經 | 解深密経 | 해심밀경 | dgongs pa nges 'grel
-문헌	Laṅkāvatārasūtra | LAS | 楞伽經 | 楞伽経 | 入楞伽經 | 능가경 | 입능가경 | lang kar gshegs pa
+문헌	Ālambanaparīkṣā | ĀP | 觀所緣緣論 | 観所縁縁論 | 관소연연론 | dmigs pa brtag pa | 알람바나빠리끄샤
+문헌	Saṃdhinirmocanasūtra | SNS | 解深密經 | 解深密経 | 해심밀경 | dgongs pa nges 'grel | 산디니르모짜나수뜨라
+문헌	Laṅkāvatārasūtra | LAS | 楞伽經 | 楞伽経 | 入楞伽經 | 능가경 | 입능가경 | lang kar gshegs pa | 랑까바따라수뜨라
 
 # ===== 문헌: 아비달마 =====
-문헌	Abhidharmakośa | Abhidharmakośabhāṣya | AK | AKBh | 倶舍論 | 倶舎論 | 俱舍論 | 阿毘達磨倶舍論 | 구사론 | 아비달마구사론 | mdzod | chos mngon pa'i mdzod
-문헌	Abhidharmakośavyākhyā | Sphuṭārthā | AKVy | 稱友疏 | 구사론소
-문헌	Nyāyānusāra | 順正理論 | 阿毘達磨順正理論 | 순정리론
-문헌	Abhidharmadīpa | AD | 아비달마디파 | 阿毘達磨燈論
-문헌	Mahāvibhāṣā | 大毘婆沙論 | 阿毘達磨大毘婆沙論 | 대비바사론 | 婆沙論
-문헌	Tattvasiddhi | Satyasiddhi | 成實論 | 成実論 | 성실론
-문헌	Visuddhimagga | 淸淨道論 | 清浄道論 | 청정도론
-문헌	Vimuttimagga | Vimuktimārga | 解脫道論 | 解脱道論 | 해탈도론
-문헌	Milindapañha | 那先比丘經 | 밀린다팡하 | 밀린다왕문경 | 나선비구경
-문헌	Dhammapada | Dharmapada | 法句經 | 法句経 | 법구경 | 담마파다
+문헌	Abhidharmakośa | Abhidharmakośabhāṣya | AK | AKBh | 倶舍論 | 倶舎論 | 俱舍論 | 阿毘達磨倶舍論 | 구사론 | 아비달마구사론 | mdzod | chos mngon pa'i mdzod | 아비다르마꼬샤 | 아비다르마꼬샤바샤
+문헌	Abhidharmakośavyākhyā | Sphuṭārthā | AKVy | 稱友疏 | 구사론소 | 아비다르마꼬샤뱌캬 | 스푸따르타
+문헌	Nyāyānusāra | 順正理論 | 阿毘達磨順正理論 | 순정리론 | 냐야누사라
+문헌	Abhidharmadīpa | AD | 아비달마디파 | 阿毘達磨燈論 | 아비다르마디빠
+문헌	Mahāvibhāṣā | 大毘婆沙論 | 阿毘達磨大毘婆沙論 | 대비바사론 | 婆沙論 | 마하비바샤
+문헌	Tattvasiddhi | Satyasiddhi | 成實論 | 成実論 | 성실론 | 땃뜨바싯디 | 사땨싯디
+문헌	Visuddhimagga | 淸淨道論 | 清浄道論 | 청정도론 | 비숫디막가
+문헌	Vimuttimagga | Vimuktimārga | 解脫道論 | 解脱道論 | 해탈도론 | 비뭇띠막가 | 비묵띠마르가
+문헌	Milindapañha | 那先比丘經 | 밀린다팡하 | 밀린다왕문경 | 나선비구경 | 밀린다빤하
+문헌	Dhammapada | Dharmapada | 法句經 | 法句経 | 법구경 | 담마파다 | 담마빠다 | 다르마빠다
 
 # ===== 문헌: 인식논리학 =====
-문헌	Pramāṇasamuccaya | PS | PSV | 集量論 | 집량론 | tshad ma kun btus
-문헌	Nyāyamukha | 因明正理門論 | 正理門論 | 인명정리문론
-문헌	Nyāyapraveśa | NP | 因明入正理論 | 入正理論 | 인명입정리론 | 니야야프라베샤
-문헌	Hetucakraḍamaru | Hetucakra | 因輪 | 인륜
-문헌	Pramāṇavārttika | PV | 量評釋 | 量評釈 | 釋量論 | 양평석 | 석량론 | tshad ma rnam 'grel
-문헌	Pramāṇavārttikasvavṛtti | PVSV | Svavṛtti
-문헌	Pramāṇavārttikālaṃkāra | PVA | 量評釋莊嚴 | tshad ma rnam 'grel gyi rgyan
-문헌	Pramāṇaviniścaya | PVin | 量決擇 | 量決択 | 양결택 | tshad ma rnam nges
-문헌	Nyāyabindu | NB | 正理一滴 | 正理滴論 | 정리일적 | 정리적론 | rigs thigs
-문헌	Nyāyabinduṭīkā | NBṬ | 正理一滴註 | rigs thigs kyi rgya cher 'grel pa
-문헌	Hetubindu | HB | 因一滴 | 因滴論 | 인일적 | gtan tshigs thigs pa
-문헌	Vādanyāya | VN | 諍正理 | 논쟁의 정리 | rtsod pa'i rigs pa
-문헌	Sambandhaparīkṣā | SP | 觀相屬論 | 관상속론 | 'brel pa brtag pa
-문헌	Santānāntarasiddhi | 他相續成就 | 타상속성취 | rgyud gzhan grub pa
-문헌	Tarkabhāṣā | TBh | 思擇說 | 타르카바샤 | rtog ge'i skad
-문헌	Apohasiddhi | 아포하싯디 | 排除成就
+문헌	Pramāṇasamuccaya | PS | PSV | 集量論 | 집량론 | tshad ma kun btus | 쁘라마나사뭇짜야
+문헌	Nyāyamukha | 因明正理門論 | 正理門論 | 인명정리문론 | 냐야무카
+문헌	Nyāyapraveśa | NP | 因明入正理論 | 入正理論 | 인명입정리론 | 니야야프라베샤 | 냐야쁘라베샤
+문헌	Hetucakraḍamaru | Hetucakra | 因輪 | 인륜 | 헤뚜짜끄라다마루 | 헤뚜짜끄라
+문헌	Pramāṇavārttika | PV | 量評釋 | 量評釈 | 釋量論 | 양평석 | 석량론 | tshad ma rnam 'grel | 쁘라마나바릇띠까
+문헌	Pramāṇavārttikasvavṛtti | PVSV | Svavṛtti | 쁘라마나바릇띠까스바브릿띠 | 스바브릿띠
+문헌	Pramāṇavārttikālaṃkāra | PVA | 量評釋莊嚴 | tshad ma rnam 'grel gyi rgyan | 쁘라마나바릇띠깔랑까라
+문헌	Pramāṇaviniścaya | PVin | 量決擇 | 量決択 | 양결택 | tshad ma rnam nges | 쁘라마나비니슈짜야
+문헌	Nyāyabindu | NB | 正理一滴 | 正理滴論 | 정리일적 | 정리적론 | rigs thigs | 냐야빈두
+문헌	Nyāyabinduṭīkā | NBṬ | 正理一滴註 | rigs thigs kyi rgya cher 'grel pa | 냐야빈두띠까
+문헌	Hetubindu | HB | 因一滴 | 因滴論 | 인일적 | gtan tshigs thigs pa | 헤뚜빈두
+문헌	Vādanyāya | VN | 諍正理 | 논쟁의 정리 | rtsod pa'i rigs pa | 바다냐야
+문헌	Sambandhaparīkṣā | SP | 觀相屬論 | 관상속론 | 'brel pa brtag pa | 삼반다빠리끄샤
+문헌	Santānāntarasiddhi | 他相續成就 | 타상속성취 | rgyud gzhan grub pa | 산따난따라싯디
+문헌	Tarkabhāṣā | TBh | 思擇說 | 타르카바샤 | rtog ge'i skad | 따르까바샤
+문헌	Apohasiddhi | 아포하싯디 | 排除成就 | 아뽀하싯디
 
 # ===== 문헌: 경전·대장경 =====
-문헌	Prajñāpāramitā | 般若波羅蜜 | 般若經 | 般若経 | 반야경 | 반야바라밀 | sher phyin
-문헌	Aṣṭasāhasrikā | Aṣṭasāhasrikā Prajñāpāramitā | 八千頌般若 | 小品般若 | 팔천송반야 | brgyad stong pa
-문헌	Vajracchedikā | 金剛般若經 | 金剛経 | 金剛經 | 금강경 | rdo rje gcod pa
-문헌	Prajñāpāramitāhṛdaya | Heart Sutra | 般若心經 | 般若心経 | 반야심경
-문헌	Saddharmapuṇḍarīka | Lotus Sutra | 法華經 | 法華経 | 妙法蓮華經 | 법화경 | 묘법연화경
-문헌	Vimalakīrtinirdeśa | 維摩經 | 維摩経 | 유마경 | 유마힐소설경
-문헌	Avataṃsaka | Buddhāvataṃsaka | 華嚴經 | 華厳経 | 화엄경
-문헌	Daśabhūmika | 十地經 | 十地経 | 십지경
-문헌	Gaṇḍavyūha | 入法界品 | 입법계품
-문헌	Kāśyapaparivarta | 迦葉品 | 大寶積經 | 가섭품
-문헌	Śālistambasūtra | 稻芉經 | 稲芉経 | 도간경
-문헌	Lalitavistara | 方廣大莊嚴經 | 普曜經 | 랄리타비스타라
-문헌	Mahāvastu | 大事 | 마하바스투
-문헌	Buddhacarita | 佛所行讚 | 仏所行讃 | 불소행찬 | 붓다차리타
+문헌	Prajñāpāramitā | 般若波羅蜜 | 般若經 | 般若経 | 반야경 | 반야바라밀 | sher phyin | 쁘라즈냐빠라미따
+문헌	Aṣṭasāhasrikā | Aṣṭasāhasrikā Prajñāpāramitā | 八千頌般若 | 小品般若 | 팔천송반야 | brgyad stong pa | 아슈따사하스리까 | 아슈따사하스리까쁘라즈냐빠라미따
+문헌	Vajracchedikā | 金剛般若經 | 金剛経 | 金剛經 | 금강경 | rdo rje gcod pa | 바즈랏체디까
+문헌	Prajñāpāramitāhṛdaya | Heart Sutra | 般若心經 | 般若心経 | 반야심경 | 쁘라즈냐빠라미따흐리다야
+문헌	Saddharmapuṇḍarīka | Lotus Sutra | 法華經 | 法華経 | 妙法蓮華經 | 법화경 | 묘법연화경 | 삿다르마뿐다리까
+문헌	Vimalakīrtinirdeśa | 維摩經 | 維摩経 | 유마경 | 유마힐소설경 | 비말라끼르띠니르데샤
+문헌	Avataṃsaka | Buddhāvataṃsaka | 華嚴經 | 華厳経 | 화엄경 | 아바땀사까 | 붓다바땀사까
+문헌	Daśabhūmika | 十地經 | 十地経 | 십지경 | 다샤부미까
+문헌	Gaṇḍavyūha | 入法界品 | 입법계품 | 간다뷰하
+문헌	Kāśyapaparivarta | 迦葉品 | 大寶積經 | 가섭품 | 까샤빠빠리바르따
+문헌	Śālistambasūtra | 稻芉經 | 稲芉経 | 도간경 | 샬리스땀바수뜨라
+문헌	Lalitavistara | 方廣大莊嚴經 | 普曜經 | 랄리타비스타라 | 랄리따비스따라
+문헌	Mahāvastu | 大事 | 마하바스투 | 마하바스뚜
+문헌	Buddhacarita | 佛所行讚 | 仏所行讃 | 불소행찬 | 붓다차리타 | 붓다짜리따
 문헌	Saundarananda | 사운다라난다 | 端正なるナンダ
-문헌	Divyāvadāna | 디비야바다나 | ディヴィヤ・アヴァダーナ
-문헌	Mahāvyutpatti | 飜譯名義大集 | 翻訳名義大集 | 번역명의대집 | bye brag tu rtogs par byed pa
-문헌	Mahāvairocanasūtra | Vairocanābhisaṃbodhi | 大日經 | 大日経 | 대일경
-문헌	Guhyasamāja | Guhyasamājatantra | 秘密集會 | 秘密集会 | 비밀집회 | gsang ba 'dus pa
-문헌	Hevajra | Hevajratantra | 헤바즈라 | 喜金剛 | kye rdo rje
-문헌	Cakrasaṃvara | Cakrasaṃvaratantra | 勝樂 | 차크라삼바라 | 'khor lo bde mchog
-문헌	Kālacakra | Kālacakratantra | 時輪 | 시륜 | 칼라차크라 | dus kyi 'khor lo
+문헌	Divyāvadāna | 디비야바다나 | ディヴィヤ・アヴァダーナ | 디뱌바다나
+문헌	Mahāvyutpatti | 飜譯名義大集 | 翻訳名義大集 | 번역명의대집 | bye brag tu rtogs par byed pa | 마하븃빳띠
+문헌	Mahāvairocanasūtra | Vairocanābhisaṃbodhi | 大日經 | 大日経 | 대일경 | 마하바이로짜나수뜨라 | 바이로짜나비삼보디
+문헌	Guhyasamāja | Guhyasamājatantra | 秘密集會 | 秘密集会 | 비밀집회 | gsang ba 'dus pa | 구햐사마자 | 구햐사마자딴뜨라
+문헌	Hevajra | Hevajratantra | 헤바즈라 | 喜金剛 | kye rdo rje | 헤바즈라딴뜨라
+문헌	Cakrasaṃvara | Cakrasaṃvaratantra | 勝樂 | 차크라삼바라 | 'khor lo bde mchog | 짜끄라삼바라 | 짜끄라삼바라딴뜨라
+문헌	Kālacakra | Kālacakratantra | 時輪 | 시륜 | 칼라차크라 | dus kyi 'khor lo | 깔라짜끄라 | 깔라짜끄라딴뜨라
 문헌	Taishō | Taisho | Taishō Tripiṭaka | 大正藏 | 大正蔵 | 大正新脩大藏經 | 대정장 | 대정신수대장경
 문헌	Kokuyaku issaikyō | 国訳一切経 | 國譯一切經 | 국역일체경
-문헌	Tripiṭaka | Tipiṭaka | 三藏 | 三蔵 | 大藏經 | 大蔵経 | 삼장 | 대장경
+문헌	Tripiṭaka | Tipiṭaka | 三藏 | 三蔵 | 大藏經 | 大蔵経 | 삼장 | 대장경 | 뜨리삐따까 | 띠삐따까
 문헌	Kangyur | Kanjur | bKa' 'gyur | 甘珠爾 | 깐규르 | 칸규르 | カンギュル | bka' 'gyur
 문헌	Tengyur | Tanjur | bsTan 'gyur | 丹珠爾 | 땐규르 | 텐규르 | テンギュル | bstan 'gyur
 문헌	Derge | sDe dge | 德格 | デルゲ | デルゲ版 | 데르게 | 데게 | 데게판 | sde dge
 문헌	Peking | Beijing edition | 北京版 | 북경판 | ペキン版 | pe cin
 문헌	Narthang | sNar thang | 那塘 | ナルタン | 나르탕 | snar thang
 문헌	Cone | Co ne | 卓尼 | チョネ | 초네 | co ne
-문헌	Dīghanikāya | DN | 長部 | 장부 | 디가니카야
-문헌	Majjhimanikāya | MN | 中部 | 중부 | 맛지마니카야
-문헌	Saṃyuttanikāya | SN | 相應部 | 相応部 | 상응부 | 상윳타니카야
-문헌	Aṅguttaranikāya | AN | 增支部 | 増支部 | 증지부 | 앙굿타라니카야
-문헌	Suttanipāta | 經集 | 経集 | 숫타니파타
+문헌	Dīghanikāya | DN | 長部 | 장부 | 디가니카야 | 디가니까야
+문헌	Majjhimanikāya | MN | 中部 | 중부 | 맛지마니카야 | 맛지마니까야
+문헌	Saṃyuttanikāya | SN | 相應部 | 相応部 | 상응부 | 상윳타니카야 | 삼윳따니까야
+문헌	Aṅguttaranikāya | AN | 增支部 | 増支部 | 증지부 | 앙굿타라니카야 | 앙굿따라니까야
+문헌	Suttanipāta | 經集 | 経集 | 숫타니파타 | 숫따니빠따
 문헌	Vinaya | 律藏 | 律蔵 | 율장 | 비나야 | 'dul ba
-문헌	Jātaka | 本生 | 本生經 | 본생담 | 자타카 | ジャータカ
+문헌	Jātaka | 本生 | 本生經 | 본생담 | 자타카 | ジャータカ | 자따까
 
 # ===== 문헌: 인도 철학·문학 =====
-문헌	Ślokavārttika | ŚV | Mīmāṃsāślokavārttika | 슐로카바릇티카 | シュローカヴァールッティカ
-문헌	Tantravārttika | TV | 탄트라바릇티카
-문헌	Śābarabhāṣya | ŚBh | Mīmāṃsāsūtrabhāṣya | 샤바라바샤
-문헌	Mīmāṃsāsūtra | MS | Jaiminisūtra | 미망사수트라
-문헌	Bṛhatī | 브리하티
-문헌	Vidhiviveka | ViVi | 비디비베카
-문헌	Sphoṭasiddhi | SphS | 스포타싯디
-문헌	Brahmasūtra | Vedāntasūtra | BS | 브라흐마수트라 | ブラフマスートラ
-문헌	Brahmasūtrabhāṣya | BSBh | 브라흐마수트라바샤
-문헌	Āgamaśāstra | Gauḍapādīyakārikā | Māṇḍūkyakārikā | ĀŚ | 아가마샤스트라
-문헌	Upaniṣad | Upanishad | 奧義書 | 우파니샤드 | ウパニシャッド
-문헌	Bhagavadgītā | Gītā | 薄伽梵歌 | 바가바드기타 | バガヴァッドギーター
-문헌	Mahābhārata | MBh | 摩訶婆羅多 | 마하바라타 | マハーバーラタ
-문헌	Mokṣadharma | Mokṣadharmaparvan | 목샤다르마 | 解脫法品
+문헌	Ślokavārttika | ŚV | Mīmāṃsāślokavārttika | 슐로카바릇티카 | シュローカヴァールッティカ | 슐로까바릇띠까 | 미맘사슐로까바릇띠까
+문헌	Tantravārttika | TV | 탄트라바릇티카 | 딴뜨라바릇띠까
+문헌	Śābarabhāṣya | ŚBh | Mīmāṃsāsūtrabhāṣya | 샤바라바샤 | 미맘사수뜨라바샤
+문헌	Mīmāṃsāsūtra | MS | Jaiminisūtra | 미망사수트라 | 미맘사수뜨라 | 자이미니수뜨라
+문헌	Bṛhatī | 브리하티 | 브리하띠
+문헌	Vidhiviveka | ViVi | 비디비베카 | 비디비베까
+문헌	Sphoṭasiddhi | SphS | 스포타싯디 | 스포따싯디
+문헌	Brahmasūtra | Vedāntasūtra | BS | 브라흐마수트라 | ブラフマスートラ | 브라흐마수뜨라 | 베단따수뜨라
+문헌	Brahmasūtrabhāṣya | BSBh | 브라흐마수트라바샤 | 브라흐마수뜨라바샤
+문헌	Āgamaśāstra | Gauḍapādīyakārikā | Māṇḍūkyakārikā | ĀŚ | 아가마샤스트라 | 아가마샤스뜨라 | 가우다빠디야까리까 | 만두꺄까리까
+문헌	Upaniṣad | Upanishad | 奧義書 | 우파니샤드 | ウパニシャッド | 우빠니샷
+문헌	Bhagavadgītā | Gītā | 薄伽梵歌 | 바가바드기타 | バガヴァッドギーター | 바가밧기따 | 기따
+문헌	Mahābhārata | MBh | 摩訶婆羅多 | 마하바라타 | マハーバーラタ | 마하바라따
+문헌	Mokṣadharma | Mokṣadharmaparvan | 목샤다르마 | 解脫法品 | 모끄샤다르마 | 모끄샤다르마빠르반
 문헌	Rāmāyaṇa | 라마야나 | ラーマーヤナ
 문헌	Ṛgveda | Rigveda | RV | 梨俱吠陀 | 리그베다 | リグ・ヴェーダ
 문헌	Atharvaveda | AV | 아타르바베다 | アタルヴァ・ヴェーダ
-문헌	Sāṃkhyakārikā | SK | 數論頌 | 金七十論 | 상키야카리카 | 수론송 | 금칠십론
-문헌	Yuktidīpikā | YD | 육티디피카
-문헌	Sāṃkhyatattvakaumudī | STK | 상키야탓트바카우무디
-문헌	Yogasūtra | YS | Pātañjalayogaśāstra | PYŚ | 瑜伽經 | 요가수트라 | ヨーガ・スートラ
-문헌	Yogabhāṣya | Vyāsabhāṣya | 요가바샤
-문헌	Tattvavaiśāradī | 탓트바바이샤라디
-문헌	Nyāyasūtra | NS | 正理經 | 니야야수트라 | ニヤーヤ・スートラ
-문헌	Nyāyabhāṣya | NBh | 니야야바샤
-문헌	Nyāyavārttika | NV | 니야야바릇티카
-문헌	Nyāyamañjarī | NM | 니야야만자리
-문헌	Nyāyakusumāñjali | NKu | 니야야쿠수만잘리
-문헌	Tattvacintāmaṇi | TC | 탓트바친타마니
-문헌	Vaiśeṣikasūtra | VS | 勝論經 | 바이셰시카수트라
-문헌	Padārthadharmasaṃgraha | Praśastapādabhāṣya | PDhS | 파다르타다르마상그라하
-문헌	Daśapadārthī | 勝宗十句義論 | 승종십구의론
-문헌	Aṣṭādhyāyī | 八章 | 아슈타댜이 | アシュターディヤーイー
+문헌	Sāṃkhyakārikā | SK | 數論頌 | 金七十論 | 상키야카리카 | 수론송 | 금칠십론 | 상캬까리까
+문헌	Yuktidīpikā | YD | 육티디피카 | 육띠디삐까
+문헌	Sāṃkhyatattvakaumudī | STK | 상키야탓트바카우무디 | 상캬땃뜨바까우무디
+문헌	Yogasūtra | YS | Pātañjalayogaśāstra | PYŚ | 瑜伽經 | 요가수트라 | ヨーガ・スートラ | 요가수뜨라 | 빠딴잘라요가샤스뜨라
+문헌	Yogabhāṣya | Vyāsabhāṣya | 요가바샤 | 뱌사바샤
+문헌	Tattvavaiśāradī | 탓트바바이샤라디 | 땃뜨바바이샤라디
+문헌	Nyāyasūtra | NS | 正理經 | 니야야수트라 | ニヤーヤ・スートラ | 냐야수뜨라
+문헌	Nyāyabhāṣya | NBh | 니야야바샤 | 냐야바샤
+문헌	Nyāyavārttika | NV | 니야야바릇티카 | 냐야바릇띠까
+문헌	Nyāyamañjarī | NM | 니야야만자리 | 냐야만자리
+문헌	Nyāyakusumāñjali | NKu | 니야야쿠수만잘리 | 냐야꾸수만잘리
+문헌	Tattvacintāmaṇi | TC | 탓트바친타마니 | 땃뜨바찐따마니
+문헌	Vaiśeṣikasūtra | VS | 勝論經 | 바이셰시카수트라 | 바이셰쉬까수뜨라
+문헌	Padārthadharmasaṃgraha | Praśastapādabhāṣya | PDhS | 파다르타다르마상그라하 | 빠다르타다르마상그라하 | 쁘라샤스따빠다바샤
+문헌	Daśapadārthī | 勝宗十句義論 | 승종십구의론 | 다샤빠다르티
+문헌	Aṣṭādhyāyī | 八章 | 아슈타댜이 | アシュターディヤーイー | 아슈따댜이
 문헌	Mahābhāṣya | 大註 | 마하바샤 | マハーバーシャ
-문헌	Vākyapadīya | VP | 文章單語論 | 바캬파디야 | ヴァーキヤパディーヤ
-문헌	Kāśikāvṛtti | Kāśikā | 카시카
-문헌	Dhātupāṭha | 다투파타 | 語根表
-문헌	Arthaśāstra | ArS | 實利論 | 実利論 | 실리론 | 아르타샤스트라
-문헌	Manusmṛti | Mānavadharmaśāstra | 마누법전 | マヌ法典
-문헌	Nāṭyaśāstra | 나티야샤스트라 | ナーティヤ・シャーストラ | 演劇論
-문헌	Carakasaṃhitā | CaS | 차라카상히타 | チャラカ・サンヒター
-문헌	Suśrutasaṃhitā | SuS | 수슈루타상히타
+문헌	Vākyapadīya | VP | 文章單語論 | 바캬파디야 | ヴァーキヤパディーヤ | 바꺄빠디야
+문헌	Kāśikāvṛtti | Kāśikā | 카시카 | 까쉬까브릿띠 | 까쉬까
+문헌	Dhātupāṭha | 다투파타 | 語根表 | 다뚜빠타
+문헌	Arthaśāstra | ArS | 實利論 | 実利論 | 실리론 | 아르타샤스트라 | 아르타샤스뜨라
+문헌	Manusmṛti | Mānavadharmaśāstra | 마누법전 | マヌ法典 | 마누스므리띠 | 마나바다르마샤스뜨라
+문헌	Nāṭyaśāstra | 나티야샤스트라 | ナーティヤ・シャーストラ | 演劇論 | 나땨샤스뜨라
+문헌	Carakasaṃhitā | CaS | 차라카상히타 | チャラカ・サンヒター | 짜라까삼히따
+문헌	Suśrutasaṃhitā | SuS | 수슈루타상히타 | 수슈루따삼히따
 문헌	Sarvadarśanasaṃgraha | SDS | 全哲學綱要 | 전철학강요 | 사르바다르샤나상그라하
-문헌	Ṣaḍdarśanasamuccaya | ṢDS | 六派哲學集成 | 육파철학집성
-문헌	Tattvārthasūtra | Tattvārthādhigamasūtra | 탓트바르타수트라
-문헌	Kathāsaritsāgara | 카타사리트사가라 | カター・サリット・サーガラ
-문헌	Vetālapañcaviṃśatikā | 屍鬼二十五話 | 屍鬼25話 | 베탈라판차빙샤티카
-문헌	Hitopadeśa | 히토파데샤 | ヒトーパデーシャ
-문헌	Pañcatantra | 판차탄트라 | パンチャタントラ
-문헌	Meghadūta | 메가두타 | メーガドゥータ | 雲の使者
-문헌	Kumārasaṃbhava | 쿠마라삼바바
-문헌	Raghuvaṃśa | 라구방샤
-문헌	Abhijñānaśākuntala | Śakuntalā | 샤쿤탈라 | シャクンタラー
+문헌	Ṣaḍdarśanasamuccaya | ṢDS | 六派哲學集成 | 육파철학집성 | 샷다르샤나사뭇짜야
+문헌	Tattvārthasūtra | Tattvārthādhigamasūtra | 탓트바르타수트라 | 땃뜨바르타수뜨라 | 땃뜨바르타디가마수뜨라
+문헌	Kathāsaritsāgara | 카타사리트사가라 | カター・サリット・サーガラ | 까타사리뜨사가라
+문헌	Vetālapañcaviṃśatikā | 屍鬼二十五話 | 屍鬼25話 | 베탈라판차빙샤티카 | 베딸라빤짜빔샤띠까
+문헌	Hitopadeśa | 히토파데샤 | ヒトーパデーシャ | 히또빠데샤
+문헌	Pañcatantra | 판차탄트라 | パンチャタントラ | 빤짜딴뜨라
+문헌	Meghadūta | 메가두타 | メーガドゥータ | 雲の使者 | 메가두따
+문헌	Kumārasaṃbhava | 쿠마라삼바바 | 꾸마라삼바바
+문헌	Raghuvaṃśa | 라구방샤 | 라구밤샤
+문헌	Abhijñānaśākuntala | Śakuntalā | 샤쿤탈라 | シャクンタラー | 아비즈냐나샤꾼딸라 | 샤꾼딸라
 
 # ===== 학파·개념 =====
-학파·개념	Madhyamaka | Mādhyamika | 中觀 | 中観 | 中觀派 | 中観派 | 중관 | 중관학파 | 中観学派 | dbu ma
-학파·개념	Yogācāra | Vijñānavāda | Vijñaptimātra | 瑜伽行派 | 唯識 | 유가행파 | 유식 | 유식학파 | sems tsam
-학파·개념	Tathāgatagarbha | 如來藏 | 如来蔵 | 여래장 | de bzhin gshegs pa'i snying po
-학파·개념	Abhidharma | Abhidhamma | 阿毘達磨 | 阿毘曇 | 아비달마 | 아비담마 | アビダルマ | chos mngon pa
-학파·개념	Sarvāstivāda | 說一切有部 | 説一切有部 | 有部 | 설일체유부
-학파·개념	Sautrāntika | 經量部 | 経量部 | 경량부 | mdo sde pa
-학파·개념	Theravāda | 上座部 | 상좌부 | 테라와다 | テーラヴァーダ
-학파·개념	Mahāyāna | 大乘 | 大乗 | 대승 | theg pa chen po
-학파·개념	Vajrayāna | Tantra | Mantrayāna | 密教 | 金剛乘 | 밀교 | 금강승 | 탄트라 | タントラ | rdo rje theg pa
-학파·개념	Pramāṇa | Buddhist epistemology | 因明 | 量論 | 佛教論理學 | 仏教論理学 | 인명 | 불교인식논리학 | 인식논리학 | tshad ma
-학파·개념	Apoha | Anyāpoha | 他の排除 | 아포하 | 타자의 배제 | gzhan sel
-학파·개념	Svasaṃvedana | Svasaṃvitti | 自證 | 自己認識 | 자증 | 자기인식 | rang rig
-학파·개념	Śūnyatā | Emptiness | 空性 | 공성 | stong pa nyid
-학파·개념	Pratītyasamutpāda | Dependent origination | 緣起 | 縁起 | 연기 | rten 'brel
-학파·개념	Satyadvaya | Two truths | 二諦 | 이제 | bden gnyis
-학파·개념	Ālayavijñāna | 阿賴耶識 | 阿頼耶識 | アーラヤ識 | 아뢰야식 | 알라야식 | kun gzhi rnam shes
-학파·개념	Trisvabhāva | 三性 | 三自性 | 삼성 | 삼자성 | rang bzhin gsum
-학파·개념	Mīmāṃsā | Pūrvamīmāṃsā | 彌曼差 | ミーマーンサー | 미망사
-학파·개념	Vedānta | Advaita | Advaitavedānta | 吠檀多 | ヴェーダーンタ | 베단타 | 불이일원론
-학파·개념	Sāṃkhya | Sāṅkhya | 數論 | 数論 | サーンキヤ | 상키야 | 수론
+학파·개념	Madhyamaka | Mādhyamika | 中觀 | 中観 | 中觀派 | 中観派 | 중관 | 중관학파 | 中観学派 | dbu ma | 마댜마까 | 마댜미까
+학파·개념	Yogācāra | Vijñānavāda | Vijñaptimātra | 瑜伽行派 | 唯識 | 유가행파 | 유식 | 유식학파 | sems tsam | 요가짜라 | 비즈냐나바다 | 비즈냡띠마뜨라
+학파·개념	Tathāgatagarbha | 如來藏 | 如来蔵 | 여래장 | de bzhin gshegs pa'i snying po | 따타가따가르바
+학파·개념	Abhidharma | Abhidhamma | 阿毘達磨 | 阿毘曇 | 아비달마 | 아비담마 | アビダルマ | chos mngon pa | 아비다르마
+학파·개념	Sarvāstivāda | 說一切有部 | 説一切有部 | 有部 | 설일체유부 | 사르바스띠바다
+학파·개념	Sautrāntika | 經量部 | 経量部 | 경량부 | mdo sde pa | 사우뜨란띠까
+학파·개념	Theravāda | 上座部 | 상좌부 | 테라와다 | テーラヴァーダ | 테라바다
+학파·개념	Mahāyāna | 大乘 | 大乗 | 대승 | theg pa chen po | 마하야나
+학파·개념	Vajrayāna | Tantra | Mantrayāna | 密教 | 金剛乘 | 밀교 | 금강승 | 탄트라 | タントラ | rdo rje theg pa | 바즈라야나 | 딴뜨라 | 만뜨라야나
+학파·개념	Pramāṇa | Buddhist epistemology | 因明 | 量論 | 佛教論理學 | 仏教論理学 | 인명 | 불교인식논리학 | 인식논리학 | tshad ma | 쁘라마나
+학파·개념	Apoha | Anyāpoha | 他の排除 | 아포하 | 타자의 배제 | gzhan sel | 아뽀하 | 아냐뽀하
+학파·개념	Svasaṃvedana | Svasaṃvitti | 自證 | 自己認識 | 자증 | 자기인식 | rang rig | 스바삼베다나 | 스바삼빗띠
+학파·개념	Śūnyatā | Emptiness | 空性 | 공성 | stong pa nyid | 슈냐따
+학파·개념	Pratītyasamutpāda | Dependent origination | 緣起 | 縁起 | 연기 | rten 'brel | 쁘라띠땨사뭇빠다
+학파·개념	Satyadvaya | Two truths | 二諦 | 이제 | bden gnyis | 사땨드바야
+학파·개념	Ālayavijñāna | 阿賴耶識 | 阿頼耶識 | アーラヤ識 | 아뢰야식 | 알라야식 | kun gzhi rnam shes | 알라야비즈냐나
+학파·개념	Trisvabhāva | 三性 | 三自性 | 삼성 | 삼자성 | rang bzhin gsum | 뜨리스바바바
+학파·개념	Mīmāṃsā | Pūrvamīmāṃsā | 彌曼差 | ミーマーンサー | 미망사 | 미맘사 | 뿌르바미맘사
+학파·개념	Vedānta | Advaita | Advaitavedānta | 吠檀多 | ヴェーダーンタ | 베단타 | 불이일원론 | 베단따 | 아드바이따 | 아드바이따베단따
+학파·개념	Sāṃkhya | Sāṅkhya | 數論 | 数論 | サーンキヤ | 상키야 | 수론 | 상캬
 학파·개념	Yoga | 瑜伽 | ヨーガ | 요가
-학파·개념	Nyāya | 正理學派 | ニヤーヤ | 니야야 | 정리학파
-학파·개념	Vaiśeṣika | 勝論 | ヴァイシェーシカ | 바이셰시카 | 바이쉐시카 | 승론
-학파·개념	Vyākaraṇa | Sanskrit grammar | 文法學 | 文法学 | 문법학 | 비야카라나
+학파·개념	Nyāya | 正理學派 | ニヤーヤ | 니야야 | 정리학파 | 냐야
+학파·개념	Vaiśeṣika | 勝論 | ヴァイシェーシカ | 바이셰시카 | 바이쉐시카 | 승론 | 바이셰쉬까
+학파·개념	Vyākaraṇa | Sanskrit grammar | 文法學 | 文法学 | 문법학 | 비야카라나 | 뱌까라나
 학파·개념	Jaina | Jainism | 耆那教 | ジャイナ教 | 자이나교 | 자이나
 학파·개념	Śaiva | Śaivism | シヴァ教 | 쉬바교 | 시바교 | 샤이바
 학파·개념	Vaiṣṇava | Vaiṣṇavism | ヴィシュヌ教 | 비슈누교 | 바이슈나바
 학파·개념	Veda | Vedic | 吠陀 | ヴェーダ | 베다
-학파·개념	Purāṇa | プラーナ | 푸라나
-학파·개념	Kāvya | 美文學 | 美文学 | カーヴィヤ | 카비야 | 미문학
-학파·개념	Alaṃkāraśāstra | Poetics | 詩論 | 詩学 | 시론 | 시학
+학파·개념	Purāṇa | プラーナ | 푸라나 | 뿌라나
+학파·개념	Kāvya | 美文學 | 美文学 | カーヴィヤ | 카비야 | 미문학 | 까뱌
+학파·개념	Alaṃkāraśāstra | Poetics | 詩論 | 詩学 | 시론 | 시학 | 알랑까라샤스뜨라
 학파·개념	Āyurveda | 阿輸吠陀 | アーユルヴェーダ | 아유르베다 | 인도의학
-학파·개념	Dharmaśāstra | 法典 | ダルマ・シャーストラ | 다르마샤스트라
+학파·개념	Dharmaśāstra | 法典 | ダルマ・シャーストラ | 다르마샤스트라 | 다르마샤스뜨라
 학파·개념	Pāli | 巴利 | パーリ | 팔리 | 빨리
 학파·개념	Tibetan | 西藏 | 西蔵 | チベット | 티벳 | 티베트
 학파·개념	Manuscript | 寫本 | 写本 | 사본 | 필사본

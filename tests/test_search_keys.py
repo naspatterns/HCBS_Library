@@ -428,3 +428,43 @@ def test_sibling_bundles_merge_into_the_course_but_not_the_shelf(drive):
     # The merged subfolders stay searchable through the bundle.
     merged = next(r for r in drive.rows().values() if r["filename"] == "한자읽기")
     assert merged["keywords"] == "1 첫째마당 / 2 둘째마당 / 기본 / 실전"
+
+
+# ---- Korean tense transliteration of Sanskrit (tools/alias_tense.py) ---------
+
+def _alias_tense():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("alias_tense", REPO / "tools" / "alias_tense.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("iast, hangul", [
+    ("Candrakīrti", "짠드라끼르띠"), ("Pramāṇavārttika", "쁘라마나바릇띠까"),
+    ("Dharmakīrti", "다르마끼르띠"), ("Abhidharmakośa", "아비다르마꼬샤"),
+    ("Tattvasaṃgraha", "땃뜨바상그라하"), ("Buddhapālita", "붓다빨리따"),
+    ("Prajñāpāramitā", "쁘라즈냐빠라미따"), ("Kumārila", "꾸마릴라"),
+    ("Patañjali", "빠딴잘리"), ("Upaniṣad", "우빠니샷"), ("Sāṃkhya", "상캬"),
+    ("Īśvarakṛṣṇa", "이슈바라끄리슈나"), ("Yuktidīpikā", "육띠디삐까"),
+    ("Sthiramati", "스티라마띠"),          # aspirates stay ㅌ ㅋ ㅍ ㅊ
+    ("Nāgārjuna", "나가르주나"),           # voiced stops are unchanged
+    ("Maṇḍana Miśra", "만다나미슈라"),
+])
+def test_sanskrit_is_written_with_tense_consonants(iast, hangul):
+    assert _alias_tense().tense_form(iast) == hangul
+
+
+def test_tense_forms_are_only_made_for_indic_spellings(tmp_path):
+    mod = _alias_tense()
+    for form in ("klu sgrub", "tshad ma rnam 'grel", "AKBh", "PVin", "MMK", "Heart Sutra", "中論", "용수"):
+        assert mod.tense_form(form) == "", form
+    p = tmp_path / "aliases.tsv"
+    p.write_text("# c\n인물\tCandrakīrti | 月稱 | 찬드라키르티 | zla ba grags pa\n"
+                 "인물\tNāgārjuna | 나가르주나\n"
+                 "인물\tXuanzang | 玄奘\n", encoding="utf-8")
+    assert mod.main(["--aliases", str(p), "--write"]) == 0
+    assert mod.main(["--aliases", str(p), "--write"]) == 0          # running twice adds nothing
+    assert p.read_text(encoding="utf-8").splitlines() == [
+        "# c", "인물\tCandrakīrti | 月稱 | 찬드라키르티 | zla ba grags pa | 짠드라끼르띠",
+        "인물\tNāgārjuna | 나가르주나", "인물\tXuanzang | 玄奘"]
