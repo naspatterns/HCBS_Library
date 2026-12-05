@@ -45,6 +45,15 @@ file_extensions:
   - ".7z"
   - ".chm"
 
+# 음원·웹페이지 묶음: 나란히 있는 묶음은 윗폴더 하나로 합치지만(CD1, CD2 → 교재),
+# 서로 다른 교재를 모아 둔 분류 폴더로는 합치지 않는다. 그런 폴더 이름을 적는다.
+bundle_category_folders:
+  - "Audio"
+  - "Casual"
+  - "Dictionaries"
+  - "Courses_Attended"
+  - "Prosody"
+
 max_body_chars: 200000
 soft_delete: true
 max_extract_mb: 50

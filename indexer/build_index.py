@@ -417,8 +417,9 @@ def iter_files(cfg: dict) -> Iterator[FileJob]:
 
 # ---- Image folders ----------------------------------------------------------
 
-def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str]]:
-    """Folders that are a document in themselves → (job, item count, kind).
+def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str, str]]:
+    """Folders that are a document in themselves → (job, item count, kind,
+    names of the subfolders it covers, so those stay searchable).
 
     image-folder  scanned manuscripts and facsimiles kept as page images: a
                   folder with at least IMAGE_FOLDER_MIN images and no file of
@@ -429,12 +430,17 @@ def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str]]:
                   folders below it. It needs MEDIA_FOLDER_MIN files and must
                   not be outnumbered by indexed documents (a few saved pages
                   beside a shelf of PDFs are not a web site).
+                  Sibling bundles are merged into their parent (CD1, CD2, CD3
+                  → the course), except into a folder named in
+                  bundle_category_folders (Audio, Casual: shelves of
+                  unrelated courses).
     Image folders inside a web bundle are that site's pictures, not documents.
     """
     drive_root = Path(cfg["drive_root"])
     exts = {e.lower() for e in cfg.get("file_extensions", [".pdf"])}
     excludes = cfg.get("exclude_patterns", [])
     media = search_keys.MEDIA_EXTS
+    categories = set(cfg.get("bundle_category_folders") or [])
 
     def is_excluded(name: str) -> bool:
         return any(fnmatch.fnmatch(name, pat) for pat in excludes)
@@ -487,10 +493,29 @@ def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str]]:
                 n = total[d][kind]
                 if n < search_keys.MEDIA_FOLDER_MIN or n < total[d]["doc"]:
                     continue
-                job = job_for(Path(d), label, n)
+                claimed[kind].append(d)
+        for kind in media:
+            # Merge siblings upward until nothing changes.
+            while True:
+                by_parent: dict[str, list[str]] = {}
+                for d in claimed[kind]:
+                    by_parent.setdefault(os.path.dirname(d), []).append(d)
+                target = next(
+                    (p for p, ch in sorted(by_parent.items())
+                     if len(ch) >= 2 and p in total and p != str(root)
+                     and os.path.basename(p) not in categories
+                     and total[p][kind] >= total[p]["doc"]), None)
+                if target is None:
+                    break
+                claimed[kind] = [d for d in claimed[kind]
+                                 if not d.startswith(target + os.sep)] + [target]
+            for d in sorted(claimed[kind]):
+                job = job_for(Path(d), label, total[d][kind])
                 if job:
-                    claimed[kind].append(d)
-                    yield job, n, kind
+                    inner = sorted({part for sub, c in direct.items()
+                                    if c[kind] and sub.startswith(d + os.sep)
+                                    for part in sub[len(d) + 1:].split(os.sep)})
+                    yield job, total[d][kind], kind, " / ".join(inner)
         for d in sorted(direct):
             c = direct[d]
             if c["doc"] or c["image"] < search_keys.IMAGE_FOLDER_MIN:
@@ -499,29 +524,31 @@ def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str]]:
                 continue
             job = job_for(Path(d), label, c["image"])
             if job:
-                yield job, c["image"], "image-folder"
+                yield job, c["image"], "image-folder", ""
 
 
 def upsert_bundle_folder(conn: sqlite3.Connection, key: str, drive_id: str | None,
-                         job: FileJob, images: int, kind: str = "image-folder") -> None:
+                         job: FileJob, images: int, kind: str = "image-folder",
+                         inner: str = "") -> None:
     conn.execute(
         """
         INSERT INTO documents
             (id, drive_id, path, filename, folder, relpath, title, authors, year,
              size, mtime, indexed_at, is_deleted, body, body_lower,
-             kind, item_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?, 0, '', '', ?, ?)
+             kind, item_count, keywords)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?, 0, '', '', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             drive_id=excluded.drive_id, path=excluded.path,
             filename=excluded.filename, folder=excluded.folder,
             relpath=excluded.relpath, title=excluded.title,
             size=excluded.size, mtime=excluded.mtime,
             indexed_at=excluded.indexed_at, is_deleted=0,
-            kind=excluded.kind, item_count=excluded.item_count
+            kind=excluded.kind, item_count=excluded.item_count,
+            keywords=excluded.keywords
         """,
         (key, drive_id, str(job.path), _nfc(job.path.name), _nfc(job.folder),
          _nfc(job.relpath), _nfc(job.path.name), images, job.mtime,
-         int(time.time()), kind, images),
+         int(time.time()), kind, images, _nfc(inner)),
     )
 
 
@@ -542,13 +569,15 @@ def refresh_derived(conn: sqlite3.Connection,
     aliases = search_keys.load_aliases(authority_dir / "aliases.tsv")
     used: set[str] = set()
     rows = conn.execute(
-        "SELECT id, filename, relpath, folder, kind FROM documents WHERE is_deleted = 0"
+        "SELECT id, filename, relpath, folder, kind, keywords FROM documents "
+        "WHERE is_deleted = 0"
     ).fetchall()
     chars: set[str] = set()
-    for doc_id, filename, relpath, folder, kind in rows:
+    for doc_id, filename, relpath, folder, kind, keywords in rows:
         filename, relpath, folder = filename or "", relpath or "", folder or ""
         if kind in search_keys.FOLDER_KINDS:
-            name = filename
+            # A bundle's keywords are the subfolders merged into it.
+            name = (filename + " " + (keywords or "")).strip()
             # The folder itself is the document: its own name is the title,
             # the path key covers the folders above it.
             parsed = {"author": "", "year": None, "title": ""}
@@ -950,14 +979,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # Folders of page images, audio or saved web pages: one document each.
     if not args.limit:
-        for job, images, bkind in iter_bundle_folders(cfg):
+        for job, images, bkind, inner in iter_bundle_folders(cfg):
             drive_id = get_drive_file_id(job.path)
             key = doc_key(job, drive_id)
             seen_keys.add(key)
             prev = existing.get(key)
             new_rel = _nfc(job.relpath) or ""
             same = (prev is not None and prev[2] == 0 and prev[1] == images
-                    and prev[4] == new_rel and prev[5] == (_nfc(job.folder) or ""))
+                    and prev[4] == new_rel and prev[5] == (_nfc(job.folder) or "")
+                    and not inner)   # a bundle with subfolders: keep their names current
             if same:
                 stats["skipped"] += 1
                 continue
@@ -972,7 +1002,7 @@ def main(argv: list[str] | None = None) -> int:
             stat_key = "image_folders" if bkind == "image-folder" else "media_folders"
             stats[stat_key] = stats.get(stat_key, 0) + 1
             if not args.dry_run:
-                upsert_bundle_folder(conn, key, drive_id, job, images, bkind)
+                upsert_bundle_folder(conn, key, drive_id, job, images, bkind, inner)
 
     # Soft-delete anything we didn't see (skip when --limit, since we
     # only walked a partial subset and "missing" doesn't mean deleted).

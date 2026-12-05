@@ -56,3 +56,7 @@ data/catalog.sqlite.pre_*
 data/ocr_index.*.tsv
 data/ocr_text_archived_too_large/
 tools/visionocr/visionocr
+# 이 컴퓨터 전용 실행 래퍼(개인 경로 포함)와 1차 OCR 운영 보고
+run_search_server.sh
+data/OCR_PASS1_REPORT.md
+data/OCR_PASS1_SUMMARY.json

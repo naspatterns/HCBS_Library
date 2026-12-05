@@ -399,3 +399,32 @@ def test_audio_and_web_folders_become_one_document_each(drive):
     assert sum(r["kind"] == "pdf" for r in rows) == 9
     assert drive.index("--no-body") == 0                # unchanged on a second run
     assert sum(1 for r in drive.rows().values() if not r["is_deleted"]) == len(rows)
+
+
+def test_sibling_bundles_merge_into_the_course_but_not_the_shelf(drive):
+    for cd in ("CD1", "CD2", "CD3"):
+        for i in range(5):
+            drive.add(f"Lib/Tibetan/Audio/Colloquial Tibetan/{cd}/t{i}.mp3")
+    for ver in ("기본", "실전"):
+        for part in ("1 첫째마당", "2 둘째마당"):
+            for i in range(5):
+                drive.add(f"Lib/Japanese/Casual/한자읽기/{ver}/{part}/k{i}.mp3")
+    for i in range(6):
+        drive.add(f"Lib/Japanese/Casual/회화/c{i}.mp3")
+    for i in range(5):                                   # two bundles beside many papers
+        drive.add(f"Lib/Seminar/week1/w{i}.mp3")
+        drive.add(f"Lib/Seminar/week2/w{i}.mp3")
+    for i in range(30):
+        drive.add(f"Lib/Seminar/Paper {i}.pdf")
+    _with_extensions(drive, [".pdf"])
+    cfg = yaml.safe_load(drive.cfg_path.read_text(encoding="utf-8"))
+    cfg["bundle_category_folders"] = ["Audio", "Casual"]
+    drive.cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    assert drive.index("--no-body") == 0
+    bundles = {(r["filename"], r["item_count"]) for r in drive.rows().values()
+               if not r["is_deleted"] and r["kind"] == "audio-folder"}
+    assert bundles == {("Colloquial Tibetan", 15), ("한자읽기", 20), ("회화", 6),
+                       ("week1", 5), ("week2", 5)}
+    # The merged subfolders stay searchable through the bundle.
+    merged = next(r for r in drive.rows().values() if r["filename"] == "한자읽기")
+    assert merged["keywords"] == "1 첫째마당 / 2 둘째마당 / 기본 / 실전"

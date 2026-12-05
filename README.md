@@ -87,7 +87,7 @@ python indexer/build_search.py                # 4. 본문 검색 인덱스 갱�
 - `search_path` — 폴더 경로. `…/真言宗全書/第21巻.pdf`를 `真言宗全書 21`로 찾는다.
 - `search_extra` — 대체 표기. 느슨한 로마자(`natyasastra` = `naaTyazaastra`), 한자의 한글 독음(`中観` → `중관`, 자형이 달라도 같은 독음).
 - `name_author / name_year / name_title` — 파일명 규칙(`저자_漢字名_연도@제목` 등)을 해석한 값.
-- `kind` — PDF가 아닌 문서(`file_extensions`에 적은 확장자)와 **이미지 묶음**(이미지 20장 이상이고 문서 파일이 없는 폴더, 한 건으로 등록). 음원(`.mp3` 등 5개 이상)과 저장된 웹페이지(`.htm` 5쪽 이상)도 낱개가 아니라 **음원 묶음**·**웹페이지 묶음** 한 건으로 등록한다. 묶음은 그런 파일을 직접 담은 가장 위 폴더이고 건수는 하위 폴더까지 센다.
+- `kind` — PDF가 아닌 문서(`file_extensions`에 적은 확장자)와 **이미지 묶음**(이미지 20장 이상이고 문서 파일이 없는 폴더, 한 건으로 등록). 음원(`.mp3` 등 5개 이상)과 저장된 웹페이지(`.htm` 5쪽 이상)도 낱개가 아니라 **음원 묶음**·**웹페이지 묶음** 한 건으로 등록한다. 묶음은 그런 파일을 직접 담은 가장 위 폴더이고 건수는 하위 폴더까지 센다. 나란히 있는 묶음(CD1, CD2…)은 윗폴더 하나로 합치되, `config.yaml`의 `bundle_category_folders`에 적은 분류 폴더(Audio, Casual 등)로는 합치지 않는다. 합쳐진 하위 폴더 이름도 검색된다.
 
 브라우저 쪽 규칙(`web/app.js`의 `foldText`, `looseLatin`)은 색인기와 같아야 하며 `tests/fixtures/fold_vectors.json`이 양쪽을 검증한다.
 
