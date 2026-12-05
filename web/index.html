@@ -16,7 +16,6 @@
 <!-- accounts.google.com/gsi: "Google로 로그인" 버튼 (본문 검색용).
      connect-src https: — 본문 검색 서버 주소는 config.js에서 정하므로 호스트를 고정하지 않는다. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self';">
-<link rel="preload" href="../data/catalog.sqlite" as="fetch" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -89,6 +88,6 @@
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
 <script src="config.js"></script>
-<script src="app.js" integrity="sha384-3Qx0nNuLeJjF9Nx2vTzEeqjlimtjQTdNh2Jm/IfzojE0REZMTUzyH+Mbv9nlCVoQ"></script>
+<script src="app.js" integrity="sha384-/7LUYZNsCPmcLglV1ao5h49O8nlbA/AdtqIRa0OfgZ1B0+DVVoO+63Y+pin+2Kga"></script>
 </body>
 </html>

@@ -83,3 +83,22 @@ def test_year_is_taken_from_the_filename_only():
         yearFromName("平川著作集第7巻", 1820),
         yearFromName("20200919_workshop", null)]""")
     assert got == [2003, 1977, None, None]
+
+
+def test_catalog_is_requested_once():
+    """A preload whose address differs from the one app.js fetches (it has
+    ?v=…) downloads the whole catalog twice."""
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    assert "catalog.sqlite" not in html
+    js = (WEB / "app.js").read_text(encoding="utf-8")
+    assert js.count("fetchWithProgress(") == 2          # the definition and one call
+
+
+def test_database_memory_is_released_after_indexing():
+    js = (WEB / "app.js").read_text(encoding="utf-8")
+    load = re.search(r"^async function loadDb\(.*?^}\n", js, re.S | re.M).group(0)
+    assert load.index("buildDocIndex()") < load.index("db.close()")
+    # Nothing may query the database after that.
+    rest = js.replace(load, "")
+    used = re.findall(r"^(?:async )?function (\w+)\([^)]*\) \{(?:(?!^}\n).)*?\bdb\.(?:exec|prepare)", rest, re.S | re.M)
+    assert set(used) <= {"buildDocIndex", "loadAliases"}

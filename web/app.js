@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261206d"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261206e"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -220,7 +220,8 @@ const resultsEl = $("#results");
 let qEl = null;      // cached after init
 let acListEl = null;  // cached after init
 
-let db = null;
+let db = null;        // open only while the document index is being built
+let ready = false;    // the in-memory index is built
 let mode = "meta";
 let totalDocs = 0;
 let bodyDocs = 0;
@@ -340,13 +341,40 @@ async function fetchWithProgress(url, maxRetries) {
   }
 }
 
+// The catalog is kept in the browser's Cache Storage under its version, so a
+// return visit needs no download at all. Older versions are removed.
+const CATALOG_CACHE = "hcbs-catalog";
+
+async function loadCatalog(url) {
+  var store = null;
+  try {
+    if (window.caches) {
+      store = await caches.open(CATALOG_CACHE);
+      var hit = await store.match(url);
+      if (hit) return new Uint8Array(await hit.arrayBuffer());
+    }
+  } catch (e) { store = null; }
+  var data = await fetchWithProgress(url);
+  if (store) {
+    try {
+      var old = await store.keys();
+      await Promise.all(old.map(function (k) { return store.delete(k); }));
+      await store.put(url, new Response(data, { headers: { "Content-Type": "application/octet-stream" } }));
+    } catch (e) { /* storage full or private mode: the page still works */ }
+  }
+  return data;
+}
+
 async function loadDb() {
   setStatus("DB \uB85C\uB529 \uC911\u2026", true);
-  var SQL = await initSqlJs({ locateFile: function (f) { return "lib/" + f; } });
-
+  // Start the catalog download before the SQLite engine finishes loading.
   var dbUrl = DB_URL + "?v=" + DB_VERSION;
-  var data = await fetchWithProgress(dbUrl);
+  var dataPromise = loadCatalog(dbUrl);
+  dataPromise.catch(function () { /* reported by the await below */ });
+  var SQL = await initSqlJs({ locateFile: function (f) { return "lib/" + f; } });
+  var data = await dataPromise;
   db = new SQL.Database(data);
+  data = null;
 
   totalDocs = db.exec(
     "SELECT count(*) FROM documents WHERE is_deleted=0"
@@ -359,6 +387,11 @@ async function loadDb() {
 
   buildDocIndex();
   fillFilters();
+  // Everything the search needs is now in plain arrays: give the database's
+  // memory (the whole catalog file) back to the browser.
+  db.close();
+  db = null;
+  ready = true;
 
   // Update footer
   $("#footer small").textContent =
@@ -672,14 +705,23 @@ function buildDocIndex() {
     // Extracted title/authors (PDF text, Crossref lookup) are often those of
     // a different paper. Show them only when the filename corroborates them:
     // at least two longer words of the extracted title occur in the filename.
+    var looked = !!(r.authors || r.journal);       // a Crossref lookup filled these in
     var trusted = false;
-    if (!r.name_title && (r.authors || r.journal) && kTitle && kTitle !== kName) {
+    if (!r.name_title && looked && kTitle && kTitle !== kName) {
       var shared = 0, words = kTitle.split(" ");
       for (var w = 0; w < words.length && shared < 2; w++) {
         if (words[w].length >= 4 && kName.indexOf(words[w]) >= 0) shared++;
       }
       trusted = shared >= 2;
     }
+    // A lookup the filename does not corroborate is usually another paper
+    // (a physics journal for a Sanskrit article): keep it out of the search.
+    // A bundle's keywords are the subfolders merged into it and always count.
+    var rest = [];
+    if (kTitle && kTitle !== kName && (trusted || !looked)) rest.push(kTitle);
+    if (trusted) rest.push(foldText([r.authors, r.journal, r.publisher].filter(Boolean).join(" ")));
+    if (r.keywords && (isFolder || trusted)) rest.push(foldText(r.keywords));
+    if (r.search_extra) rest.push(r.search_extra);
     var kPath = r.search_path != null ? r.search_path : foldText(dir.split("/").join(" "));
     var d = {
       drive_id: r.drive_id, name: name, folder: r.folder || "", dir: dir, size: r.size,
@@ -690,10 +732,8 @@ function buildDocIndex() {
       journal: r.journal || "", publisher: r.publisher || "",
       shownYear: r.name_year || yearFromName(name, r.year),
       kName: kName, kPath: kPath,
-      kAuthor: foldText((r.name_author || "") + " " + (r.authors || "")),
-      kAll: kName + " " + kPath + " " + kTitle + " " +
-            foldText([r.authors, r.journal, r.publisher, r.keywords].filter(Boolean).join(" ")) +
-            " " + (r.search_extra || ""),
+      kAuthor: foldText((r.name_author || "") + " " + (trusted ? r.authors || "" : "")),
+      kRest: rest.join(" "),     // searched after kName and kPath: no text is stored twice
       group: null
     };
     // The same file kept in several folders is shown as one card.
@@ -883,6 +923,12 @@ function hasAny(hay, forms) {
   return false;
 }
 
+// Any of the forms anywhere in the document's keys.
+function inDoc(d, forms, nameOnly) {
+  return hasAny(d.kName, forms) ||
+    (!nameOnly && (hasAny(d.kPath, forms) || hasAny(d.kRest, forms)));
+}
+
 // Ranking: a word found in the filename outweighs one found in the folder
 // path, which outweighs one found only through an alternate spelling or the
 // extracted metadata. Among equals, shorter names first, then alphabetical.
@@ -896,7 +942,6 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
     if (folder && d.folder !== folder) continue;
     if (kind && d.kind !== kind) continue;
     if (pq.years && !(d.shownYear >= pq.years[0] && d.shownYear <= pq.years[1])) continue;
-    var hay = nameOnly ? d.kName : d.kAll;
     var ok = true, score = 0, inName = 0, t;
     var padded = " " + d.kName;
     for (t = 0; t < pq.terms.length && ok; t++) {
@@ -907,7 +952,7 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
           named++;
           ts += padded.indexOf(" " + strict) >= 0 ? 35 : 30;
         } else if (d.kPath.indexOf(strict) >= 0) ts += 12;
-        else if (hasAny(hay, forms)) ts += 4;
+        else if (inDoc(d, forms, nameOnly)) ts += 4;
         else all = false;
       }
       if (all && named === term.parts.length) { inName++; score += ts; continue; }
@@ -916,13 +961,13 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
       if (term.alias.length) {
         if (hasAny(d.kName, term.alias)) as = 28 * term.parts.length;
         else if (!nameOnly && hasAny(d.kPath, term.alias)) as = 10 * term.parts.length;
-        else if (!nameOnly && hasAny(d.kAll, term.alias)) as = 4 * term.parts.length;
+        else if (!nameOnly && hasAny(d.kRest, term.alias)) as = 4 * term.parts.length;
       }
       if (!all && !as) { ok = false; break; }
       if (as >= 28 && (!all || as > ts)) inName++;
       score += all ? Math.max(ts, as) : as;
     }
-    for (t = 0; t < pq.not.length && ok; t++) if (hasAny(d.kAll, pq.not[t])) ok = false;
+    for (t = 0; t < pq.not.length && ok; t++) if (inDoc(d, pq.not[t], false)) ok = false;
     for (t = 0; t < pq.author.length && ok; t++) {
       if (!hasAny(d.kAuthor + " " + d.kName, pq.author[t])) ok = false;
     }
@@ -996,7 +1041,7 @@ function runSearch() {
     runBodySearch();
     return;
   }
-  if (!db) return;
+  if (!ready) return;
   var q = qEl.value.trim();
 
   if (!q) {

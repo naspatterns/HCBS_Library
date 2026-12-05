@@ -316,7 +316,7 @@ def _alias_search(queries, alias_rows, names, readings):
             r"^const QUERY_RE = .*?\n", r"^const ALIAS_MAX_WORDS = .*?\n"]
     pats += [rf"^function {n}\(.*?^}}\n" for n in (
         "foldText", "looseLatin", "readHanja", "aliasTriggerOnly", "loadAliases",
-        "aliasLookup", "termForms", "parseQuery", "hasAny", "searchDocs")]
+        "aliasLookup", "termForms", "parseQuery", "hasAny", "inDoc", "searchDocs")]
     src = "\n".join(re.search(p, js, re.S | re.M).group(0) for p in pats)
     script = """
 let hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [], docs = [], db;
@@ -326,7 +326,7 @@ hanjaReading = a.readings;
 db = { exec: () => [{ values: a.aliases }] };
 loadAliases();
 docs = a.names.map(n => { const d = { name: n, kName: foldText(n), kPath: "", kAuthor: "",
-  kAll: foldText(n) + " " + looseLatin(foldText(n)) + " " + readHanja(foldText(n)),
+  kRest: looseLatin(foldText(n)) + " " + readHanja(foldText(n)),
   folder: "", kind: "pdf", shownYear: null }; d.group = [d]; return d; });
 console.log(JSON.stringify(a.queries.map(q => {
   const off = q.startsWith("!");
@@ -470,3 +470,32 @@ def test_tense_forms_are_only_made_for_indic_spellings(tmp_path):
     assert p.read_text(encoding="utf-8").splitlines() == [
         "# c", "인물\tCandrakīrti | 月稱 | 찬드라키르티 | zla ba grags pa | 짠드라끼르띠",
         "인물\tNāgārjuna | 나가르주나", "인물\tXuanzang | 玄奘"]
+
+
+# ---- what the browser has to download ---------------------------------------
+
+def test_public_catalog_has_no_indexes_or_local_paths(drive):
+    import sqlite3
+    drive.add("Lib/A/Nagarjuna.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    conn = sqlite3.connect(drive.db)
+    indexes = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex%'")]
+    assert indexes == []
+    assert conn.execute("SELECT path, relpath FROM documents").fetchone() == ("", "Lib/A/Nagarjuna.pdf")
+    conn.close()
+
+
+def test_perf_check_runs(drive):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    drive.add("Lib/A/Nagarjuna's Middle Way.pdf")
+    drive.add("Lib/A/龍樹論集.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    out = subprocess.run([node, str(REPO / "tools" / "perf_check.mjs"), str(drive.db)],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "문서 2건" in out.stdout and "예산 안" in out.stdout

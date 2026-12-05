@@ -222,9 +222,6 @@ CREATE TABLE IF NOT EXISTS hanja_readings (
     reading TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder);
-CREATE INDEX IF NOT EXISTS idx_documents_year   ON documents(year);
-CREATE INDEX IF NOT EXISTS idx_documents_path   ON documents(path);
 
 CREATE TABLE IF NOT EXISTS build_log (
     started_at INTEGER,
@@ -244,6 +241,10 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
     conn.execute("PRAGMA journal_mode=WAL")       # crash-safe writes
     conn.executescript(SCHEMA)
+    # Nothing looks documents up by these (the browser and the indexer read
+    # the table whole); they were a quarter of the file every visitor downloads.
+    for idx in ("idx_documents_folder", "idx_documents_year", "idx_documents_path"):
+        conn.execute(f"DROP INDEX IF EXISTS {idx}")
     # Migrate: add columns if they don't exist yet (for existing DBs)
     existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
     for col, ctype in [("publisher", "TEXT"), ("place", "TEXT"),
@@ -802,6 +803,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         conn = open_db(db_path)
         info = refresh_derived(conn)
+        public = conn.execute("SELECT 1 FROM documents WHERE length(coalesce(body, '')) > 0 "
+                              "LIMIT 1").fetchone() is None
+        if public:      # a catalog built with --no-body stays free of local paths
+            conn.execute("UPDATE documents SET path = '' WHERE path <> ''")
+            conn.commit()
         conn.execute("VACUUM")
         conn.close()
         print(json.dumps({"db": str(db_path), **info}, indent=2, ensure_ascii=False))
@@ -1069,7 +1075,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_body:
         print("[info] --no-body: stripping body/body_lower and local paths for public deployment")
         conn.execute("UPDATE documents SET body = '', body_lower = ''")
-        conn.execute("UPDATE documents SET path = relpath")  # remove local filesystem paths
+        conn.execute("UPDATE documents SET path = ''")  # no local paths; relpath has the location
         conn.commit()
 
     # Reclaim space (especially after re-indexing replaces big body blobs)
