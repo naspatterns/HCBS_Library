@@ -16,7 +16,7 @@ from typing import Optional
 # ---- 접기 (web/app.js foldText 와 동일) ------------------------------------
 
 _PUNCT_RE = re.compile(
-    r"[\s_\-@.,;:!?()\[\]{}<>'\"`‘’“”·・/\\+&=~|*#]+")
+    r"[\s_\-@.,;:!?()\[\]{}<>'\"`‘’“”·・、。/\\+&=~|*#]+")
 _COMBINING_RE = re.compile(r"[̀-ͯ]")
 
 

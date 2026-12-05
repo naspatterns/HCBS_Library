@@ -595,7 +595,7 @@ function foldText(s) {
     .replace(/[̀-ͯ]/g, "")   // Latin combining marks only; kana dakuten (U+3099) stay
     .normalize("NFC")
     .toLowerCase()
-    .replace(/[\s_\-@.,;:!?()\[\]{}<>'"`‘’“”·・\/\\+&=~|*#]+/g, " ")
+    .replace(/[\s_\-@.,;:!?()\[\]{}<>'"`‘’“”·・、。\/\\+&=~|*#]+/g, " ")
     .trim();
 }
 
