@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HCBS Online Library</title>
-<meta name="description" content="HCBS 호남불교문화연구소 학술 자료 검색. 인도철학, 불교학 PDF 자료 26,000건+ 파일명·저자·연도 검색.">
+<meta name="description" content="HCBS 호남불교문화연구소 학술 자료 검색. 인도철학, 불교학 자료 29,000건+ 파일명·저자·폴더·연도 검색.">
 <meta name="keywords" content="불교학, 인도철학, Buddhist studies, Indian philosophy, Sanskrit, Pali, HCBS, 호남불교문화연구소">
 <meta property="og:title" content="HCBS Online Library">
 <meta property="og:description" content="호남불교문화연구소 공동 학술 자료 검색 시스템">
@@ -42,7 +42,7 @@
 
   <section class="search-bar">
     <div class="ac-wrapper">
-      <input id="q" type="search" placeholder="파일명, 저자, 연도로 검색… (예: nagarjuna 1990)" autofocus
+      <input id="q" type="search" placeholder="파일명, 저자, 폴더, 연도로 검색… (예: nagarjuna 1990)" autofocus
              role="combobox" aria-expanded="false" aria-autocomplete="list"
              aria-controls="ac-list" autocomplete="off">
       <ul id="ac-list" class="ac-list" role="listbox" hidden></ul>
@@ -54,7 +54,23 @@
     <label>폴더
       <select id="folder"><option value="">전체</option></select>
     </label>
+    <label>형식
+      <select id="kind"><option value="">전체</option></select>
+    </label>
   </section>
+
+  <details class="search-help" id="search-help">
+    <summary>검색 방법</summary>
+    <ul>
+      <li><b>여러 단어</b>를 쓰면 모두 들어 있는 자료만 나옵니다: <code>nagarjuna 1990</code></li>
+      <li><b>파일명과 폴더 이름</b>을 함께 찾습니다: <code>真言宗全書 21</code>, <code>大正藏 02</code></li>
+      <li><b>표기 차이는 무시</b>합니다: <code>siva</code> = <code>Śiva</code>, <code>natyasastra</code> = <code>naaTyazaastra</code>, <code>krishna</code> = <code>kRSNa</code></li>
+      <li><b>한자는 한글 독음</b>으로도, 자형이 달라도 찾습니다: <code>중관</code> = <code>中観</code> = <code>中觀</code>, <code>佛教</code> = <code>仏教</code></li>
+      <li><code>"exact phrase"</code> 붙어 있는 구절 · <code>-단어</code> 제외</li>
+      <li><code>저자:kano</code> · <code>연도:1990</code> · <code>연도:1990-1999</code> · <code>폴더:写本</code></li>
+      <li>스캔 이미지로만 있는 사본·영인본은 <b>이미지 묶음</b>으로 나오며 Drive 폴더로 연결됩니다.</li>
+    </ul>
+  </details>
 
   <section id="auth-bar" class="auth-bar" hidden></section>
 
@@ -71,6 +87,6 @@
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
 <script src="config.js"></script>
-<script src="app.js" integrity="sha384-Cfh1VGUJOfBuwjxmsUZxCNsv3nET2i/7un7yuDwcDq+h+Aorcoo2jnd72R03dvqw"></script>
+<script src="app.js" integrity="sha384-VC9V94xnaC3OIcURbM/AecGgpsfp9ZLmdYc+id0Aj8uJaQ9yOlC5LXguywPvFbMd"></script>
 </body>
 </html>

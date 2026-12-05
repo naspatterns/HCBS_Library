@@ -882,7 +882,8 @@ def main() -> int:
         )
 
     # Build job iterator (lazy — Drive walk streams as we go)
-    job_iter = iter_files(full_cfg)
+    # The catalog also lists non-PDF documents (file_extensions); only PDFs are OCRed.
+    job_iter = (j for j in iter_files(full_cfg) if j.path.suffix.lower() == ".pdf")
 
     if args.sort_by_size:
         # Materialize the full file list and sort by ascending size.

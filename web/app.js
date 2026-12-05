@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261205"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261205b"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -230,7 +230,7 @@ let acTimer = null;   // autocomplete debounce
 let acIndex = -1;     // currently highlighted autocomplete item
 
 const MODE_PLACEHOLDER = {
-  meta: "파일명, 저자, 연도로 검색… (예: nagarjuna 1990)",
+  meta: "파일명, 저자, 폴더, 연도로 검색… (예: nagarjuna 1990)",
   body: "OCR 본문에서 키워드 검색…",
 };
 
@@ -358,7 +358,7 @@ async function loadDb() {
   bodyDocs = bodyResult.length ? bodyResult[0].values[0][0] : 0;
 
   buildDocIndex();
-  fillFolderFilter();
+  fillFilters();
 
   // Update footer
   $("#footer small").textContent =
@@ -431,7 +431,7 @@ function runAutocomplete() {
     return;
   }
 
-  var hits = searchDocs(q, "", true);
+  var hits = searchDocs(q, "", "", true);
   var seen = {};
   var unique = [];
   for (var i = 0; i < hits.length && unique.length < AC_LIMIT; i++) {
@@ -568,22 +568,58 @@ function navigateAc(delta) {
 // ---- In-memory metadata index ----
 // Filenames are the curated metadata of this library (Author_Year@Title.pdf);
 // the title/authors/year columns are machine-extracted and often wrong. So
-// search and display are built around the filename, and matching is done in
-// memory on a folded key: case-insensitive, Latin diacritics ignored
-// (siva = Śiva), punctuation treated as spaces, every query word must match.
+// search and display are built around the filename and its folder path.
+//
+// Matching is done in memory on folded keys: case-insensitive, Latin
+// diacritics ignored (siva = Śiva), punctuation treated as spaces, every
+// query word must match. Each word is also tried in two alternate forms that
+// the indexer precomputed for every document (indexer/search_keys.py):
+//   loose romanisation   natyasastra = naaTyazaastra, krishna = kRSNa
+//   hanja reading        佛教 = 仏教 = 불교
+// foldText and looseLatin must stay identical to fold_text and loose_latin
+// there; tests/fixtures/fold_vectors.json checks both.
 
-const RESULT_LIMIT = 200;
+const PAGE_SIZE = 200;
 let docs = [];
 let folderEl = null;
+let kindEl = null;
+let hanjaReading = {};   // hanja → Korean reading, for the characters in the catalog
+let lastHits = [];       // grouped results of the current search
+let shownCount = 0;
+let vocab = null;        // filename words, built on the first "no results"
+let vocabText = "";
 
 function foldText(s) {
   return (s || "")
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")   // Latin combining marks only; kana dakuten (U+3099) stay
+    .replace(/[̀-ͯ]/g, "")   // Latin combining marks only; kana dakuten (U+3099) stay
     .normalize("NFC")
     .toLowerCase()
-    .replace(/[\s_\-@.,;:!?()\[\]{}<>'"`\u2018\u2019\u201C\u201D\u00B7\u30FB\/\\+&=~|*#]+/g, " ")
+    .replace(/[\s_\-@.,;:!?()\[\]{}<>'"`‘’“”·・\/\\+&=~|*#]+/g, " ")
     .trim();
+}
+
+const LOOSE_RULES = [
+  [/chh/g, "c"], [/ch/g, "c"], [/sh/g, "s"], [/z/g, "s"], [/w/g, "v"], [/x/g, "ks"],
+  [/aa+/g, "a"], [/ii+/g, "i"], [/uu+/g, "u"], [/ri/g, "r"],
+  [/[mn](?=[bcdfghjklpqstvxyz])/g, "n"]
+];
+
+function looseLatin(folded) {
+  return folded.replace(/[a-z]+/g, function (w) {
+    for (var i = 0; i < LOOSE_RULES.length; i++) w = w.replace(LOOSE_RULES[i][0], LOOSE_RULES[i][1]);
+    return w;
+  });
+}
+
+// 龍樹 → 룡수: the per-character reading the indexer stored in search_extra.
+function readHanja(folded) {
+  var out = "", changed = false;
+  for (var i = 0; i < folded.length; i++) {
+    var r = hanjaReading[folded[i]];
+    if (r) { out += r; changed = true; } else out += folded[i];
+  }
+  return changed ? out : "";
 }
 
 const YEAR_RE = /(^|\D)(1[5-9]\d\d|20[0-2]\d)(?=\D|$)/;
@@ -595,16 +631,35 @@ function yearFromName(name, extracted) {
   return m ? parseInt(m[2], 10) : null;
 }
 
+const KIND_LABELS = {
+  pdf: "PDF", doc: "Word·RTF", hwp: "한글(HWP)", txt: "텍스트", djvu: "DjVu",
+  epub: "EPUB", archive: "압축파일", chm: "CHM", "image-folder": "이미지 묶음", file: "기타"
+};
+const DOC_EXT_RE = /\.(pdf|djvu?|epub|docx?|rtf|hwpx?|txt|zip|rar|7z|chm)$/i;
+
 function buildDocIndex() {
   docs = [];
+  var cols = {};
+  db.exec("PRAGMA table_info(documents)")[0].values.forEach(function (v) { cols[v[1]] = true; });
+  var opt = function (c) { return cols[c] ? c : "NULL AS " + c; };
+  try {
+    var hr = db.exec("SELECT ch, reading FROM hanja_readings");
+    if (hr.length) hr[0].values.forEach(function (v) { hanjaReading[v[0]] = v[1]; });
+  } catch (e) { /* older catalog without the table */ }
+
   var stmt = db.prepare(
     "SELECT drive_id, filename, title, authors, year, folder, relpath, size," +
-    " publisher, place, journal, keywords" +
+    " publisher, journal, keywords, " +
+    ["kind", "item_count", "name_author", "name_year", "name_title",
+     "search_path", "search_extra"].map(opt).join(", ") +
     " FROM documents WHERE is_deleted = 0"
   );
+  var groups = {};
   while (stmt.step()) {
     var r = stmt.getAsObject();
-    var name = (r.filename || "").replace(/\.pdf$/i, "");
+    var kind = r.kind || "pdf";
+    var isFolder = kind === "image-folder";
+    var name = isFolder ? (r.filename || "") : (r.filename || "").replace(DOC_EXT_RE, "");
     var rel = r.relpath || "";
     var dir = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
     var at = r.folder ? dir.indexOf(r.folder) : -1;
@@ -615,65 +670,193 @@ function buildDocIndex() {
     // a different paper. Show them only when the filename corroborates them:
     // at least two longer words of the extracted title occur in the filename.
     var trusted = false;
-    if ((r.authors || r.journal) && kTitle && kTitle !== kName) {
+    if (!r.name_title && (r.authors || r.journal) && kTitle && kTitle !== kName) {
       var shared = 0, words = kTitle.split(" ");
       for (var w = 0; w < words.length && shared < 2; w++) {
         if (words[w].length >= 4 && kName.indexOf(words[w]) >= 0) shared++;
       }
       trusted = shared >= 2;
     }
-    docs.push({
+    var kPath = r.search_path != null ? r.search_path : foldText(dir.split("/").join(" "));
+    var d = {
       drive_id: r.drive_id, name: name, folder: r.folder || "", dir: dir, size: r.size,
+      kind: kind, items: r.item_count || 0,
+      nameTitle: r.name_title || "", nameAuthor: r.name_author || "",
       title: trusted ? r.title : "", authors: trusted ? (r.authors || "") : "",
-      journal: r.journal || "", publisher: r.publisher || "", place: r.place || "",
-      keywords: r.keywords || "",
-      shownYear: yearFromName(name, r.year),
-      kName: kName,
-      kAll: kName + " " + kTitle + " " +
-            foldText([r.authors, r.journal, r.publisher, r.keywords].filter(Boolean).join(" "))
-    });
+      journal: r.journal || "", publisher: r.publisher || "",
+      shownYear: r.name_year || yearFromName(name, r.year),
+      kName: kName, kPath: kPath,
+      kAuthor: foldText((r.name_author || "") + " " + (r.authors || "")),
+      kAll: kName + " " + kPath + " " + kTitle + " " +
+            foldText([r.authors, r.journal, r.publisher, r.keywords].filter(Boolean).join(" ")) +
+            " " + (r.search_extra || ""),
+      group: null
+    };
+    // The same file kept in several folders is shown as one card.
+    var gk = isFolder ? null : (r.filename || "").normalize("NFC") + "|" + (r.size || 0);
+    if (gk && groups[gk]) { d.group = groups[gk]; d.group.push(d); }
+    else { d.group = [d]; if (gk) groups[gk] = d.group; }
+    docs.push(d);
   }
   stmt.free();
 }
 
-function fillFolderFilter() {
+function fillFilters() {
   folderEl = document.getElementById("folder");
-  if (!folderEl) return;
-  var counts = {};
-  docs.forEach(function (d) { counts[d.folder] = (counts[d.folder] || 0) + 1; });
-  Object.keys(counts).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (f) {
-    var opt = document.createElement("option");
-    opt.value = f;
-    opt.textContent = f + " (" + counts[f].toLocaleString() + ")";
-    folderEl.appendChild(opt);
-  });
-  folderEl.addEventListener("change", runSearch);
+  kindEl = document.getElementById("kind");
+  var fill = function (el, key, label) {
+    if (!el) return;
+    var counts = {};
+    docs.forEach(function (d) { counts[d[key]] = (counts[d[key]] || 0) + 1; });
+    Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).forEach(function (v) {
+      var o = document.createElement("option");
+      o.value = v;
+      o.textContent = label(v) + " (" + counts[v].toLocaleString() + ")";
+      el.appendChild(o);
+    });
+    el.addEventListener("change", runSearch);
+  };
+  fill(folderEl, "folder", function (v) { return v; });
+  fill(kindEl, "kind", function (v) { return KIND_LABELS[v] || v; });
   document.getElementById("filters").classList.remove("hidden");
 }
 
-// Every word of the query must occur. Ranking: all words in the filename
-// first, then by how many of them start a word there, then by name.
-function searchDocs(q, folder, nameOnly) {
-  var tokens = foldText(q).split(" ").filter(Boolean);
-  if (!tokens.length) return [];
+// ---- Query syntax ----
+//   word word        every word must match
+//   "exact phrase"   words next to each other
+//   -word            must not match
+//   저자:kano  연도:1990  연도:1990-1999  폴더:真言  (author: year: folder: also work)
+
+const FIELD_NAMES = {
+  "저자": "author", "author": "author", "연도": "year", "year": "year",
+  "폴더": "folder", "folder": "folder"
+};
+const QUERY_RE = /(-?)(?:([A-Za-z가-힣]+):)?(?:"([^"]*)"|(\S+))/g;
+
+function termForms(t) {
+  var forms = [t], l = looseLatin(t), h = readHanja(t);
+  if (l !== t) forms.push(l);
+  if (h) forms.push(h);
+  return forms;
+}
+
+function parseQuery(q) {
+  var out = { terms: [], not: [], author: [], folder: [], years: null };
+  var m;
+  QUERY_RE.lastIndex = 0;
+  while ((m = QUERY_RE.exec(q))) {
+    var field = m[2] ? FIELD_NAMES[m[2].toLowerCase()] : null;
+    var raw = m[3] != null ? m[3] : m[4];
+    if (m[2] && !field) raw = m[2] + ":" + raw;           // not a field, e.g. "Vol:2"
+    if (field === "year") {
+      var ym = /^(\d{4})(?:\s*[-~]\s*(\d{4}))?$/.exec(raw);
+      if (ym) { out.years = [parseInt(ym[1], 10), parseInt(ym[2] || ym[1], 10)]; continue; }
+      field = null;
+    }
+    var folded = foldText(raw);
+    if (!folded) continue;
+    // A quoted phrase stays one term; loose words are matched one by one.
+    var parts = m[3] != null ? [folded] : folded.split(" ");
+    var bucket = m[1] ? out.not : field === "author" ? out.author : field === "folder" ? out.folder : out.terms;
+    parts.forEach(function (p) { bucket.push(termForms(p)); });
+  }
+  return out;
+}
+
+function hasAny(hay, forms) {
+  for (var i = 0; i < forms.length; i++) if (hay.indexOf(forms[i]) >= 0) return true;
+  return false;
+}
+
+// Ranking: a word found in the filename outweighs one found in the folder
+// path, which outweighs one found only through an alternate spelling or the
+// extracted metadata. Among equals, shorter names first, then alphabetical.
+function searchDocs(q, folder, kind, nameOnly) {
+  var pq = parseQuery(q);
+  if (!pq.terms.length && !pq.author.length && !pq.folder.length && !pq.years) return [];
   var hits = [];
   for (var i = 0; i < docs.length; i++) {
     var d = docs[i];
     if (folder && d.folder !== folder) continue;
+    if (kind && d.kind !== kind) continue;
+    if (pq.years && !(d.shownYear >= pq.years[0] && d.shownYear <= pq.years[1])) continue;
     var hay = nameOnly ? d.kName : d.kAll;
-    var ok = true, inName = 0, starts = 0;
+    var ok = true, score = 0, inName = 0, t;
     var padded = " " + d.kName;
-    for (var t = 0; t < tokens.length; t++) {
-      if (hay.indexOf(tokens[t]) < 0) { ok = false; break; }
-      if (d.kName.indexOf(tokens[t]) >= 0) inName++;
-      if (padded.indexOf(" " + tokens[t]) >= 0) starts++;
+    for (t = 0; t < pq.terms.length && ok; t++) {
+      var forms = pq.terms[t], strict = forms[0];
+      if (d.kName.indexOf(strict) >= 0) {
+        inName++;
+        score += padded.indexOf(" " + strict) >= 0 ? 35 : 30;
+      } else if (d.kPath.indexOf(strict) >= 0) score += 12;
+      else if (hasAny(hay, forms)) score += 4;
+      else ok = false;
     }
-    if (ok) hits.push({ d: d, s: (inName === tokens.length ? 1000 : 0) + inName * 10 + starts });
+    for (t = 0; t < pq.not.length && ok; t++) if (hasAny(d.kAll, pq.not[t])) ok = false;
+    for (t = 0; t < pq.author.length && ok; t++) {
+      if (!hasAny(d.kAuthor + " " + d.kName, pq.author[t])) ok = false;
+    }
+    for (t = 0; t < pq.folder.length && ok; t++) if (!hasAny(d.kPath, pq.folder[t])) ok = false;
+    if (!ok) continue;
+    if (pq.terms.length && inName === pq.terms.length) score += 1000;
+    hits.push({ d: d, s: score });
   }
   hits.sort(function (a, b) {
-    return b.s - a.s || a.d.name.localeCompare(b.d.name);
+    return b.s - a.s || a.d.name.length - b.d.name.length || a.d.name.localeCompare(b.d.name);
   });
-  return hits.map(function (h) { return h.d; });
+  // Collapse copies of the same file, keeping the best-ranked one.
+  var seen = new Set(), out = [];
+  for (var h = 0; h < hits.length; h++) {
+    var g = hits[h].d.group;
+    if (seen.has(g)) continue;
+    seen.add(g);
+    out.push(hits[h].d);
+  }
+  return out;
+}
+
+// ---- "Did you mean" for a query with no results ----
+
+function editDistanceWithin(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  var prev = [], cur = [], i, j;
+  for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) {
+    cur = [i];
+    var best = cur[0];
+    for (j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+
+function suggestQuery(q) {
+  if (!vocab) {
+    vocab = {};
+    docs.forEach(function (d) {
+      (d.kName + " " + d.kPath).split(" ").forEach(function (w) {
+        if (w.length >= 4) vocab[w] = (vocab[w] || 0) + 1;
+      });
+    });
+  }
+  if (!vocabText) vocabText = Object.keys(vocab).join(" ");
+  var words = foldText(q).split(" ").filter(Boolean), changed = false;
+  // Words written apart that the library writes together: "maha bhasya".
+  if (words.length > 1 && vocab[words.join("")]) return words.join("");
+  var fixed = words.map(function (w) {
+    if (w.length < 4 || vocab[w] || vocabText.indexOf(w) >= 0) return w;
+    var max = w.length >= 8 ? 2 : 1, best = null, bestN = 0;
+    for (var v in vocab) {
+      if (vocab[v] > bestN && editDistanceWithin(w, v, max)) { best = v; bestN = vocab[v]; }
+    }
+    if (best) { changed = true; return best; }
+    return w;
+  });
+  return changed ? fixed.join(" ") : "";
 }
 
 // ---- Search ----
@@ -691,9 +874,7 @@ function runSearch() {
     return;
   }
 
-  var folder = folderEl ? folderEl.value : "";
-  var hits = searchDocs(q, folder, false);
-  renderResults(hits.slice(0, RESULT_LIMIT), q, hits.length);
+  renderResults(searchDocs(q, folderEl ? folderEl.value : "", kindEl ? kindEl.value : "", false), q);
 }
 
 // ---- Body search via external API (search_server.py) ----
@@ -885,63 +1066,104 @@ function renderBodyResults(data, q) {
 
 // ---- Render ----
 
-function renderResults(rows, q, total) {
-  resultsEl.innerHTML = "";
+function driveFolderUrl(id) {
+  if (!/^[A-Za-z0-9_-]+$/.test(id || "")) return null;
+  return "https://drive.google.com/drive/folders/" + id;
+}
 
-  if (!rows.length) {
-    setStatus(
-      q ? "\u201C" + escapeHtml(q) + "\u201D\uC5D0 \uB300\uD55C \uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
-        : "\uACB0\uACFC \uC5C6\uC74C.",
-      false
-    );
+function openLink(d, label) {
+  var url = d.kind === "image-folder" ? driveFolderUrl(d.drive_id) : driveViewUrl(d.drive_id);
+  if (!url) return '<span class="no-drive">Drive ID 없음</span>';
+  return '<a class="btn-primary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' +
+    escapeHtml(label) + ' ↗</a>';
+}
+
+function cardHtml(r) {
+  var isFolder = r.kind === "image-folder";
+  var sizeText = isFolder ? "이미지 " + r.items.toLocaleString() + "장"
+    : (r.size ? (r.size / 1e6).toFixed(1) + " MB" : "");
+  var heading = r.nameTitle || r.name;
+  var badge = r.kind !== "pdf"
+    ? '<span class="kind-badge">' + escapeHtml(KIND_LABELS[r.kind] || r.kind) + '</span> ' : "";
+
+  // Machine-extracted metadata, shown as a secondary line and labelled as such.
+  var extra = "";
+  if (r.title) {
+    var parts = [r.title, r.authors, r.journal, r.publisher].filter(Boolean);
+    extra = '<div class="card-extracted" title="PDF에서 자동 추출한 정보입니다. 정확하지 않을 수 있습니다.">' +
+      '<span class="card-extracted-label">자동 추출</span> ' + parts.map(escapeHtml).join(" · ") + '</div>';
+  }
+
+  var places = r.group.length > 1
+    ? '<details class="card-copies"><summary>같은 파일이 ' + r.group.length + '곳에 있습니다</summary><ul>' +
+      r.group.map(function (g) {
+        var u = driveViewUrl(g.drive_id);
+        var p = escapeHtml(g.dir.split("/").join(" › "));
+        return '<li>' + (u ? '<a href="' + escapeHtml(u) + '" target="_blank" rel="noopener noreferrer">' + p + ' ↗</a>' : p) + '</li>';
+      }).join("") + '</ul></details>'
+    : "";
+
+  return '<div class="card-header">' +
+      '<h3 class="card-title" title="' + escapeHtml(r.name) + '">' + badge + escapeHtml(heading) + '</h3>' +
+      (r.shownYear ? '<span class="card-year">' + r.shownYear + '</span>' : "") +
+    '</div>' +
+    (r.nameAuthor ? '<div class="card-authors">' + escapeHtml(r.nameAuthor) + '</div>' : "") +
+    extra +
+    (r.dir ? '<div class="card-path">' + escapeHtml(r.dir.split("/").join(" › ")) + '</div>' : "") +
+    places +
+    '<div class="card-actions">' +
+      '<div class="card-buttons">' + openLink(r, isFolder ? "Drive 폴더 열기" : "Drive에서 열기") + '</div>' +
+      '<span class="card-size">' + sizeText + '</span>' +
+    '</div>';
+}
+
+function renderMore() {
+  var more = document.getElementById("more");
+  if (more) more.remove();
+  var end = Math.min(shownCount + PAGE_SIZE, lastHits.length);
+  for (var i = shownCount; i < end; i++) {
+    var card = document.createElement("article");
+    card.className = "card";
+    card.innerHTML = cardHtml(lastHits[i]);
+    resultsEl.appendChild(card);
+  }
+  shownCount = end;
+  if (shownCount < lastHits.length) {
+    var btn = document.createElement("button");
+    btn.id = "more";
+    btn.className = "btn-more";
+    btn.textContent = "더 보기 (" + (lastHits.length - shownCount).toLocaleString() + "건 남음)";
+    btn.addEventListener("click", renderMore);
+    resultsEl.appendChild(btn);
+  }
+}
+
+function renderResults(hits, q) {
+  resultsEl.innerHTML = "";
+  lastHits = hits;
+  shownCount = 0;
+
+  if (!hits.length) {
+    statusEl.textContent = "“" + q + "”에 대한 검색 결과가 없습니다.";
+    var alt = suggestQuery(q);
+    if (alt && searchDocs(alt, "", "", false).length) {
+      statusEl.appendChild(document.createTextNode(" 혹시 "));
+      var a = document.createElement("a");
+      a.href = "#";
+      a.textContent = alt;
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        qEl.value = alt;
+        runSearch();
+      });
+      statusEl.appendChild(a);
+      statusEl.appendChild(document.createTextNode(" 을(를) 찾으셨나요?"));
+    }
     return;
   }
 
-  total = total || rows.length;
-  setStatus(
-    total > rows.length
-      ? "검색 결과 " + total.toLocaleString() + "건 중 상위 " + rows.length + "건 표시 · 단어를 더하면 좁혀집니다"
-      : "검색 결과 " + rows.length + "건",
-    false
-  );
-
-  for (var ri = 0; ri < rows.length; ri++) {
-    var r = rows[ri];
-    var card = document.createElement("article");
-    card.className = "card";
-
-    var sizeMb = r.size ? (r.size / 1e6).toFixed(1) + " MB" : "";
-
-    var viewUrl = r.drive_id ? driveViewUrl(r.drive_id) : null;
-    var linkOpen;
-    if (viewUrl) {
-      linkOpen = '<a class="btn-primary" href="' + escapeHtml(viewUrl) + '" target="_blank" rel="noopener noreferrer">Drive\uC5D0\uC11C \uC5F4\uAE30 \u2197</a>';
-    } else {
-      linkOpen = '<span class="no-drive">Drive ID \uC5C6\uC74C</span>';
-    }
-
-    // Machine-extracted metadata, shown as a secondary line and labelled as such.
-    var extra = "";
-    if (r.title) {
-      var parts = [r.title, r.authors, r.journal, r.publisher].filter(Boolean);
-      extra = '<div class="card-extracted" title="PDF에서 자동 추출한 정보입니다. 정확하지 않을 수 있습니다.">' +
-        '<span class="card-extracted-label">자동 추출</span> ' + parts.map(escapeHtml).join(" · ") + '</div>';
-    }
-
-    card.innerHTML =
-      '<div class="card-header">' +
-        '<h3 class="card-title">' + escapeHtml(r.name) + '</h3>' +
-        (r.shownYear ? '<span class="card-year">' + r.shownYear + '</span>' : "") +
-      '</div>' +
-      extra +
-      (r.dir ? '<div class="card-path">' + escapeHtml(r.dir.split("/").join(" › ")) + '</div>' : "") +
-      '<div class="card-actions">' +
-        '<div class="card-buttons">' + linkOpen + '</div>' +
-        '<span class="card-size">' + sizeMb + '</span>' +
-      '</div>';
-
-    resultsEl.appendChild(card);
-  }
+  setStatus("검색 결과 " + hits.length.toLocaleString() + "건", false);
+  renderMore();
 }
 
 // ---- Init ----

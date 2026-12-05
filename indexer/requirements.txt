@@ -2,6 +2,7 @@ pdfminer.six==20251107
 pypdf==6.9.2
 PyYAML==6.0.3
 tqdm==4.67.3
+hanja>=0.15          # 한자 → 한글 독음 (메타데이터 검색 키)
 
 # System dependency — requires Tesseract + Ghostscript installed separately:
 # ocrmypdf>=16.0

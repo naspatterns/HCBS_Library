@@ -47,3 +47,4 @@ data/search.sqlite
 
 # 검색 서버 로그
 data/search_server.log
+data/findability_report.tsv
