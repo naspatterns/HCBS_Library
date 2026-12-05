@@ -314,6 +314,39 @@ class FileJob:
     mtime: int
 
 
+def resolve_include_folders(cfg: dict) -> list[tuple[str, str]]:
+    """Folders to index, as (path relative to drive_root, display label).
+
+    `library_root` names one folder whose direct subfolders are all indexed;
+    their label is the bare subfolder name, so adding a folder to the library
+    needs no config change. `include_folders` entries are indexed as well,
+    labelled by the path as written.
+    """
+    drive_root = Path(cfg.get("drive_root") or "")
+    excludes = cfg.get("exclude_patterns") or []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    lib = str(cfg.get("library_root") or "").strip("/")
+    if lib:
+        try:
+            names = sorted(os.listdir(drive_root / lib))
+        except OSError:
+            names = []
+        for name in names:
+            if name.startswith(".") or any(fnmatch.fnmatch(name, pat) for pat in excludes):
+                continue
+            if (drive_root / lib / name).is_dir():
+                out.append((f"{lib}/{name}", name))
+                seen.add(_nfc(f"{lib}/{name}"))
+
+    for folder in cfg.get("include_folders") or []:
+        if _nfc(folder) not in seen:
+            out.append((folder, folder))
+            seen.add(_nfc(folder))
+    return out
+
+
 def iter_files(cfg: dict) -> Iterator[FileJob]:
     drive_root = Path(cfg["drive_root"])
     exts = {e.lower() for e in cfg.get("file_extensions", [".pdf"])}
@@ -322,7 +355,7 @@ def iter_files(cfg: dict) -> Iterator[FileJob]:
     def is_excluded(name: str) -> bool:
         return any(fnmatch.fnmatch(name, pat) for pat in excludes)
 
-    for folder in cfg.get("include_folders", []):
+    for folder, label in resolve_include_folders(cfg):
         root = drive_root / folder
         if not root.exists():
             print(f"[warn] include folder missing: {root}", file=sys.stderr)
@@ -344,7 +377,7 @@ def iter_files(cfg: dict) -> Iterator[FileJob]:
                 yield FileJob(
                     path=p,
                     relpath=str(p.relative_to(drive_root)),
-                    folder=folder,
+                    folder=label,
                     size=st.st_size,
                     mtime=int(st.st_mtime),
                 )
@@ -460,12 +493,16 @@ def check_folders(cfg: dict) -> list[str]:
     if not cfg.get("drive_root") or not drive_root.is_dir():
         problems.append(f"drive_root 없음: {drive_root}")
         return problems
-    folders = cfg.get("include_folders") or []
-    if not folders:
-        problems.append("include_folders 가 비어 있음")
-    for folder in folders:
+    lib = str(cfg.get("library_root") or "").strip("/")
+    if lib and not (drive_root / lib).is_dir():
+        problems.append(f"library_root 없음: {drive_root / lib}")
+    for folder in cfg.get("include_folders") or []:
         if not (drive_root / folder).is_dir():
             problems.append(f"include 폴더 없음: {drive_root / folder}")
+    if not problems and not resolve_include_folders(cfg):
+        problems.append(
+            "색인할 폴더가 없음 (library_root 아래에 폴더가 없거나, "
+            "library_root·include_folders 둘 다 비어 있음)")
     return problems
 
 
@@ -533,12 +570,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         conn = open_db(db_path)
 
-    # Load existing state: key -> (mtime, size, is_deleted, body_len, relpath)
-    existing: dict[str, tuple[int, int, int, int, str]] = {
-        row[0]: (row[1] or 0, row[2] or 0, row[3] or 0, row[4] or 0, row[5] or "")
+    # Load existing state: key -> (mtime, size, is_deleted, body_len, relpath, folder)
+    existing: dict[str, tuple[int, int, int, int, str, str]] = {
+        row[0]: (row[1] or 0, row[2] or 0, row[3] or 0, row[4] or 0,
+                 row[5] or "", row[6] or "")
         for row in conn.execute(
-            "SELECT id, mtime, size, is_deleted, length(coalesce(body,'')), relpath "
-            "FROM documents"
+            "SELECT id, mtime, size, is_deleted, length(coalesce(body,'')), "
+            "relpath, folder FROM documents"
         )
     }
 
@@ -597,7 +635,9 @@ def main(argv: list[str] | None = None) -> int:
             and not (drive_id is not None and drive_id in refresh_ids)
         )
         new_rel = _nfc(job.relpath) or ""
-        moved = prev is not None and prev[2] == 0 and prev[4] != new_rel
+        # A changed folder label counts too (same path, library_root adopted).
+        moved = prev is not None and prev[2] == 0 and (
+            prev[4] != new_rel or prev[5] != (_nfc(job.folder) or ""))
         if moved:
             stats["moved"] += 1
             plan_rows.append(("moved", key, prev[4], new_rel))

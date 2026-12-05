@@ -157,3 +157,88 @@ def test_reupload_shows_as_new_plus_missing(drive):
     assert drive.index("--dry-run") == 0
     actions = sorted(r[0] for r in drive.plan_rows())
     assert actions == ["missing", "new"]
+
+
+# ---- library_root: every folder directly under the library is indexed ----
+
+def _library(drive):
+    for i in range(30):
+        drive.add(f"_Library/Tokyo/t{i:02d}.pdf")
+    for i in range(30):
+        drive.add(f"Siva/PDF/s{i:02d}.pdf")
+    drive.write_config(["_Library/Tokyo", "Siva"])
+    assert drive.index() == 0
+
+
+def test_library_root_adopts_moved_folders_with_short_labels(drive):
+    _library(drive)
+    before = drive.rows()
+    lib = drive.root / "도서관[LIB]"
+    lib.mkdir()
+    (drive.root / "_Library" / "Tokyo").rename(lib / "Tokyo")
+    (drive.root / "Siva").rename(lib / "Siva")
+    drive.add("도서관[LIB]/LANGs/1_Sanskrit/whitney.pdf")
+    drive.add("도서관[LIB]/loose-file.pdf")            # not inside a subfolder
+    drive.add("Private/secret.pdf")                     # outside the library
+    drive.write_config(library_root="도서관[LIB]")
+
+    assert drive.index() == 0
+    after = drive.rows()
+    assert set(before) <= set(after)
+    assert all(r["is_deleted"] == 0 for r in after.values())
+    assert {r["folder"] for r in after.values()} == {"Tokyo", "Siva", "LANGs"}
+    assert len(after) == 61
+    assert not any("secret" in r["relpath"] or "loose" in r["relpath"] for r in after.values())
+    assert all(r["relpath"].startswith("도서관[LIB]/") for r in after.values())
+
+
+def test_new_subfolder_is_picked_up_without_config_change(drive):
+    drive.add("Lib/A/a.pdf")
+    drive.write_config(library_root="Lib")
+    assert drive.index() == 0
+    drive.add("Lib/B/b.pdf")
+    drive.add("Lib/.hidden/h.pdf")
+    assert drive.index() == 0
+    assert {r["folder"] for r in drive.rows().values()} == {"A", "B"}
+
+
+def test_label_only_change_is_applied(drive):
+    """Same relpath, but the folder used to be listed by its full path."""
+    for i in range(5):
+        drive.add(f"Lib/A/a{i}.pdf")
+    drive.write_config(["Lib/A"])
+    assert drive.index() == 0
+    assert {r["folder"] for r in drive.rows().values()} == {"Lib/A"}
+
+    drive.write_config(library_root="Lib")
+    assert drive.index("--dry-run") == 0
+    assert [r[0] for r in drive.plan_rows()] == ["moved"] * 5
+    assert drive.index() == 0
+    rows = drive.rows()
+    assert {r["folder"] for r in rows.values()} == {"A"}
+    assert all(r["is_deleted"] == 0 for r in rows.values())
+
+
+def test_missing_or_empty_library_root_aborts(drive):
+    drive.add("Lib/A/a.pdf")
+    drive.write_config(library_root="Lib")
+    assert drive.index() == 0
+    h = file_hash(drive.db)
+
+    drive.write_config(library_root="Renamed")
+    assert drive.index() == build_index.EXIT_MISSING_FOLDER
+    (drive.root / "Empty").mkdir()
+    drive.write_config(library_root="Empty")
+    assert drive.index() == build_index.EXIT_MISSING_FOLDER
+    drive.write_config()
+    assert drive.index() == build_index.EXIT_MISSING_FOLDER
+    assert file_hash(drive.db) == h
+
+
+def test_library_root_and_explicit_folders_combine(drive):
+    drive.add("Lib/A/a.pdf")
+    drive.add("Elsewhere/Extra/e.pdf")
+    drive.write_config(["Elsewhere/Extra", "Lib/A"], library_root="Lib")
+    assert drive.index() == 0
+    assert {r["folder"] for r in drive.rows().values()} == {"A", "Elsewhere/Extra"}
+    assert len(drive.rows()) == 2

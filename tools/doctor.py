@@ -186,6 +186,16 @@ def drive_id_of(path: Path):
         return None
 
 
+def resolved_folders(cfg: dict) -> list:
+    """[(drive_root 기준 경로, 화면에 보이는 폴더 이름)] — 인덱서와 같은 규칙."""
+    try:
+        sys.path.insert(0, str(REPO / "indexer"))
+        from build_index import resolve_include_folders  # type: ignore
+        return [(nfc(f), nfc(lab)) for f, lab in resolve_include_folders(cfg)]
+    except Exception:
+        return [(nfc(f), nfc(f)) for f in (cfg.get("include_folders") or [])]
+
+
 def check_drive(cfg: dict, args) -> None:
     head("Drive 폴더")
     root = Path(cfg.get("drive_root") or "")
@@ -195,10 +205,17 @@ def check_drive(cfg: dict, args) -> None:
         return
     ok("drive_root 접근 가능")
 
-    include = [nfc(f) for f in (cfg.get("include_folders") or [])]
+    lib = str(cfg.get("library_root") or "").strip("/")
+    if lib:
+        if (root / lib).is_dir():
+            ok(f"library_root: {lib}  (바로 아래 폴더를 모두 색인)")
+        else:
+            err(f"library_root 없음: {lib}  (이름·위치를 바꿨다면 config.yaml 수정)")
+    pairs = resolved_folders(cfg)
+    include = [f for f, _ in pairs]
     if not include:
-        err("include_folders가 비어 있음")
-    print("\n  색인 대상 (include_folders):")
+        err("색인할 폴더가 없음 — config.yaml에 library_root 또는 include_folders 지정")
+    print("\n  색인 대상:")
     for folder in include:
         p = root / folder
         if not p.is_dir():
@@ -264,10 +281,10 @@ def check_data(cfg) -> None:
         con.close()
 
     if cfg:
-        include = {nfc(f) for f in (cfg.get("include_folders") or [])}
+        include = {lab for _, lab in resolved_folders(cfg)}
         gone = [f for f in catalog_folders if f not in include]
         if gone:
-            warn("카탈로그에는 있지만 include_folders에 없는 폴더: " + ", ".join(gone) +
+            warn("카탈로그에는 있지만 지금 색인 대상에 없는 폴더 이름: " + ", ".join(gone) +
                  " — 이름을 바꾼 것이면 정상(이동으로 처리됨). "
                  "build_index.py --dry-run 으로 moved/missing 수를 확인")
 

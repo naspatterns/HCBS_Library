@@ -24,6 +24,7 @@ HCBS_Library/
 │   └── requirements.txt
 ├── server/search_server.py   # 본문 검색 API (Google 로그인 필요)
 ├── tools/doctor.py        # 재색인 전 점검 (읽기 전용)
+├── tools/migrate_sidecars.py  # Drive ID가 바뀐 파일에 기존 OCR 결과 잇기
 ├── deploy/                # 외부 접속 설정 안내, launchd 템플릿
 ├── tests/                 # python -m pytest tests
 ├── data/
@@ -34,9 +35,11 @@ HCBS_Library/
 
 ## 인덱싱 대상 폴더 (`indexer/config.yaml`)
 
-`drive_root`(Drive for Desktop의 `내 드라이브`) 아래에서 `include_folders`에 적은 폴더만 색인한다. 폴더를 추가하거나 Drive에서 이름·위치를 바꿨으면 이 목록을 고친다. 현재 구성과 폴더별 건수는 `python tools/doctor.py`로 본다.
+`drive_root`(Drive for Desktop의 `내 드라이브`) 아래 `library_root`에 적은 도서관 폴더(`호불연도서관[HCBS_LIBRARY]`)의 **바로 아래 폴더를 모두** 색인한다. 도서관 폴더에 폴더를 추가하면 다음 재색인 때 자동으로 포함되므로 설정을 고칠 필요가 없다 (도서관 폴더 바로 아래에 낱개로 둔 파일은 색인하지 않는다). 도서관 밖의 폴더를 더하려면 `include_folders`에 적는다. 현재 구성과 폴더별 건수는 `python tools/doctor.py --count`로 본다.
 
-문서는 **Drive 파일 ID**로 식별하므로, Drive 안에서 옮기거나 이름을 바꾼 파일은 OCR 결과를 그대로 유지한 채 경로만 갱신된다. 지우고 다시 올린 파일은 ID가 바뀌어 새 문서로 잡히고 OCR을 다시 해야 한다.
+색인 대상은 현재 PDF뿐이다 (`file_extensions`).
+
+문서는 **Drive 파일 ID**로 식별하므로, Drive 안에서 옮기거나 이름을 바꾼 파일은 OCR 결과를 그대로 유지한 채 경로만 갱신된다. 지우고 다시 올리거나 사본으로 바꾼 파일은 ID가 바뀌어 새 문서로 잡힌다. 이때는 `tools/migrate_sidecars.py`가 파일명과 크기가 같은 것끼리 짝지어 기존 OCR 결과를 새 ID로 옮겨 준다.
 
 ## 관리자 사용법
 
@@ -55,6 +58,7 @@ pip install -r indexer/requirements.txt
 source .venv/bin/activate
 python tools/doctor.py                        # 1. 점검 (읽기 전용)
 python indexer/build_index.py --dry-run       # 2. 무엇이 바뀌는지 미리 보기
+python tools/migrate_sidecars.py --apply      # 2-1. (missing·new가 함께 나왔을 때) OCR 결과 옮기기
 python indexer/build_index.py --no-body       # 3. 카탈로그 갱신 (배포용: 본문 제외)
 python indexer/build_search.py                # 4. 본문 검색 인덱스 갱신
 ```
@@ -63,7 +67,7 @@ python indexer/build_search.py                # 4. 본문 검색 인덱스 갱�
 
 안전장치 (3·4번 공통):
 
-- `drive_root`나 include 폴더가 없으면 시작하지 않는다 (Drive 미마운트, 폴더 이름 변경). 의도한 경우 `--allow-missing`.
+- `drive_root`, 도서관 폴더, include 폴더 중 하나라도 없으면 시작하지 않는다 (Drive 미마운트, 폴더 이름 변경). 의도한 경우 `--allow-missing`.
 - 한 번에 5%(최소 50건) 넘게 사라지면 삭제 처리를 하지 않고 멈춘다. 의도한 경우 `--allow-mass-delete`.
 
 그 밖의 옵션: `--full`(전부 다시 읽기), `--limit 20 -v`(디버그), `build_search.py --rebuild`(인덱스를 처음부터), `--status`, `--query "…"`.

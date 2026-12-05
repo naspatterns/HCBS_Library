@@ -18,7 +18,7 @@
 cp server/allowed_emails.example.txt server/allowed_emails.txt
 ```
 
-Drive 도서관 폴더의 공유 대상과 같은 Google 계정을 한 줄에 하나씩 적는다. 저장하면 재시작 없이 반영된다. **Drive 공유를 추가·해제할 때 이 파일도 같이 고쳐야 한다** (자동으로 따라가지 않는다).
+Drive의 `호불연도서관[HCBS_LIBRARY]` 폴더를 공유한 사람과 같은 Google 계정을 한 줄에 하나씩 적는다 (폴더 우클릭 → 공유에서 목록 확인). 저장하면 재시작 없이 반영된다. **Drive 공유를 추가·해제할 때 이 파일도 같이 고쳐야 한다** (자동으로 따라가지 않는다).
 
 ## 2. Google OAuth 클라이언트 ID
 

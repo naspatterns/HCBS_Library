@@ -43,11 +43,14 @@ class FakeDrive:
         p.write_text(content, encoding="utf-8")
         return p
 
-    def write_config(self, include: list[str]) -> None:
-        self.include = include
+    def write_config(self, include: list[str] | None = None,
+                     library_root: str | None = None) -> None:
+        self.include = include or []
+        cfg = {"library_root": library_root} if library_root else {}
         self.cfg_path.write_text(yaml.safe_dump({
+            **cfg,
             "drive_root": str(self.root),
-            "include_folders": include,
+            "include_folders": self.include,
             "file_extensions": [".pdf"],
             "soft_delete": True,
             "ocr": {"text_root": str(self.text_root)},

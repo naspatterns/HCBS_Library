@@ -3,15 +3,19 @@
 # Copy this file to config.yaml and fill in your local paths:
 #   cp config.example.yaml config.yaml
 #
-# drive_root: Google Drive for Desktop mount point
-# include_folders: folder names (relative to drive_root) to index
+# drive_root:   Google Drive for Desktop mount point
+# library_root: the library folder (relative to drive_root). Every folder
+#               directly inside it is indexed, so adding a folder to the
+#               library needs no change here. Loose files directly in the
+#               library folder are not indexed.
+# include_folders: optional extra folders (relative to drive_root) outside
+#               the library folder.
 
 drive_root: "/path/to/your/GoogleDrive/내 드라이브"
 
-include_folders:
-  - "九大 Śiva ONLINE"
-  - "_Library/_東京大学DB"
-  - "_Library/[DB] 인도고전철학연구회"
+library_root: "호불연도서관[HCBS_LIBRARY]"
+
+include_folders: []
 
 exclude_patterns:
   - "*.tmp"
@@ -49,8 +53,11 @@ ocr:
   # 값: ko / ja / zh / mixed / west / tibetan / devanagari
   # 기본값(한국어 출판자료=ko, _東京大学DB=ja, 인도고전철학연구회=mixed)에 더해진다.
   # Drive 폴더 이름을 바꿨으면 새 이름을 여기에 추가한다.
-  folder_hints: {}
-  #  "새 폴더 이름": ja
+  folder_hints:
+    "6_Japanese": ja
+    "4_Classical Chinese": zh
+    "7_Hindi": devanagari
+    "8_French": west
 
   crossref_enabled: true
   crossref_email: ""
