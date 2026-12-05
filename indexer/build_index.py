@@ -195,8 +195,8 @@ CREATE TABLE IF NOT EXISTS documents (
     place       TEXT,                -- publisher location
     journal     TEXT,                -- journal / container title
     keywords    TEXT,
-    kind        TEXT,                -- pdf / doc / hwp / txt / image-folder / …
-    item_count  INTEGER,             -- image-folder: number of images
+    kind        TEXT,                -- pdf / doc / hwp / txt / image-folder / audio-folder / web-folder
+    item_count  INTEGER,             -- *-folder: number of images / audio files / pages
     name_author TEXT,                -- parsed from the filename (trusted)
     name_year   INTEGER,
     name_title  TEXT,
@@ -417,65 +417,111 @@ def iter_files(cfg: dict) -> Iterator[FileJob]:
 
 # ---- Image folders ----------------------------------------------------------
 
-def iter_image_folders(cfg: dict) -> Iterator[tuple[FileJob, int]]:
-    """Folders that are a document in themselves: scanned manuscripts and
-    facsimiles kept as page images. A folder counts when it holds at least
-    IMAGE_FOLDER_MIN images and no file of an indexed type."""
+def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str]]:
+    """Folders that are a document in themselves → (job, item count, kind).
+
+    image-folder  scanned manuscripts and facsimiles kept as page images: a
+                  folder with at least IMAGE_FOLDER_MIN images and no file of
+                  an indexed type.
+    audio-folder, web-folder
+                  course audio, saved web sites. The bundle is the highest
+                  folder that itself holds such a file; its count covers the
+                  folders below it. It needs MEDIA_FOLDER_MIN files and must
+                  not be outnumbered by indexed documents (a few saved pages
+                  beside a shelf of PDFs are not a web site).
+    Image folders inside a web bundle are that site's pictures, not documents.
+    """
     drive_root = Path(cfg["drive_root"])
     exts = {e.lower() for e in cfg.get("file_extensions", [".pdf"])}
     excludes = cfg.get("exclude_patterns", [])
+    media = search_keys.MEDIA_EXTS
 
     def is_excluded(name: str) -> bool:
         return any(fnmatch.fnmatch(name, pat) for pat in excludes)
+
+    def job_for(p: Path, label: str, count: int) -> Optional[FileJob]:
+        try:
+            mtime = int(p.stat().st_mtime)
+        except OSError:
+            return None
+        return FileJob(path=p, relpath=str(p.relative_to(drive_root)),
+                       folder=label, size=count, mtime=mtime)
 
     for folder, label in resolve_include_folders(cfg):
         root = drive_root / folder
         if not root.exists():
             continue
+        # One walk: what each folder holds directly.
+        direct: dict[str, dict[str, int]] = {}
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if not is_excluded(d)]
-            images = 0
-            has_doc = False
+            c = {"image": 0, "doc": 0, **{k: 0 for k in media}}
             for fn in filenames:
                 if is_excluded(fn):
                     continue
                 ext = os.path.splitext(fn)[1].lower()
-                if ext in search_keys.IMAGE_EXTS:
-                    images += 1
-                elif ext in exts:
-                    has_doc = True
-                    break
-            if has_doc or images < search_keys.IMAGE_FOLDER_MIN:
+                if ext in exts:
+                    c["doc"] += 1
+                elif ext in search_keys.IMAGE_EXTS:
+                    c["image"] += 1
+                else:
+                    for kind, kexts in media.items():
+                        if ext in kexts:
+                            c[kind] += 1
+            direct[dirpath] = c
+        # Totals including subfolders (children come after parents in the walk).
+        total = {d: dict(c) for d, c in direct.items()}
+        for d in sorted(direct, key=len, reverse=True):
+            parent = os.path.dirname(d)
+            if parent in total:
+                for k, n in total[d].items():
+                    total[parent][k] += n
+
+        claimed: dict[str, list[str]] = {k: [] for k in media}
+        for d in sorted(direct):
+            for kind in media:
+                if not direct[d][kind]:
+                    continue
+                if any(d.startswith(r + os.sep) for r in claimed[kind]):
+                    continue
+                n = total[d][kind]
+                if n < search_keys.MEDIA_FOLDER_MIN or n < total[d]["doc"]:
+                    continue
+                job = job_for(Path(d), label, n)
+                if job:
+                    claimed[kind].append(d)
+                    yield job, n, kind
+        for d in sorted(direct):
+            c = direct[d]
+            if c["doc"] or c["image"] < search_keys.IMAGE_FOLDER_MIN:
                 continue
-            p = Path(dirpath)
-            try:
-                mtime = int(p.stat().st_mtime)
-            except OSError:
+            if any(d == r or d.startswith(r + os.sep) for r in claimed["web-folder"]):
                 continue
-            yield FileJob(path=p, relpath=str(p.relative_to(drive_root)),
-                          folder=label, size=images, mtime=mtime), images
+            job = job_for(Path(d), label, c["image"])
+            if job:
+                yield job, c["image"], "image-folder"
 
 
-def upsert_image_folder(conn: sqlite3.Connection, key: str, drive_id: str | None,
-                        job: FileJob, images: int) -> None:
+def upsert_bundle_folder(conn: sqlite3.Connection, key: str, drive_id: str | None,
+                         job: FileJob, images: int, kind: str = "image-folder") -> None:
     conn.execute(
         """
         INSERT INTO documents
             (id, drive_id, path, filename, folder, relpath, title, authors, year,
              size, mtime, indexed_at, is_deleted, body, body_lower,
              kind, item_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?, 0, '', '', 'image-folder', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?, 0, '', '', ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             drive_id=excluded.drive_id, path=excluded.path,
             filename=excluded.filename, folder=excluded.folder,
             relpath=excluded.relpath, title=excluded.title,
             size=excluded.size, mtime=excluded.mtime,
             indexed_at=excluded.indexed_at, is_deleted=0,
-            kind='image-folder', item_count=excluded.item_count
+            kind=excluded.kind, item_count=excluded.item_count
         """,
         (key, drive_id, str(job.path), _nfc(job.path.name), _nfc(job.folder),
          _nfc(job.relpath), _nfc(job.path.name), images, job.mtime,
-         int(time.time()), images),
+         int(time.time()), kind, images),
     )
 
 
@@ -501,7 +547,7 @@ def refresh_derived(conn: sqlite3.Connection,
     chars: set[str] = set()
     for doc_id, filename, relpath, folder, kind in rows:
         filename, relpath, folder = filename or "", relpath or "", folder or ""
-        if kind == "image-folder":
+        if kind in search_keys.FOLDER_KINDS:
             name = filename
             # The folder itself is the document: its own name is the title,
             # the path key covers the folders above it.
@@ -902,9 +948,9 @@ def main(argv: list[str] | None = None) -> int:
         if (stats["new"] + stats["updated"]) % 5 == 0:
             conn.commit()
 
-    # Folders of page images, registered as one document each.
+    # Folders of page images, audio or saved web pages: one document each.
     if not args.limit:
-        for job, images in iter_image_folders(cfg):
+        for job, images, bkind in iter_bundle_folders(cfg):
             drive_id = get_drive_file_id(job.path)
             key = doc_key(job, drive_id)
             seen_keys.add(key)
@@ -923,9 +969,10 @@ def main(argv: list[str] | None = None) -> int:
                 plan_rows.append(("moved", key, prev[4], new_rel))
             else:
                 stats["updated"] += 1
-            stats["image_folders"] = stats.get("image_folders", 0) + 1
+            stat_key = "image_folders" if bkind == "image-folder" else "media_folders"
+            stats[stat_key] = stats.get(stat_key, 0) + 1
             if not args.dry_run:
-                upsert_image_folder(conn, key, drive_id, job, images)
+                upsert_bundle_folder(conn, key, drive_id, job, images, bkind)
 
     # Soft-delete anything we didn't see (skip when --limit, since we
     # only walked a partial subset and "missing" doesn't mean deleted).

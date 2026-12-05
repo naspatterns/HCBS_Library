@@ -150,6 +150,13 @@ KIND_BY_EXT = {
 }
 IMAGE_EXTS = {".tif", ".tiff", ".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 IMAGE_FOLDER_MIN = 20
+# 낱개로 올리면 결과를 어지럽히는 파일들: 폴더(묶음) 단위 한 건으로 등록한다.
+MEDIA_EXTS = {
+    "audio-folder": {".mp3", ".wav", ".m4a", ".wma", ".ogg", ".flac", ".aac"},
+    "web-folder": {".htm", ".html"},
+}
+MEDIA_FOLDER_MIN = 5
+FOLDER_KINDS = ("image-folder", "audio-folder", "web-folder")
 
 
 def kind_of(filename: str) -> str:

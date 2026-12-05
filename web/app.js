@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261206a"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261206b"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -633,7 +633,8 @@ function yearFromName(name, extracted) {
 
 const KIND_LABELS = {
   pdf: "PDF", doc: "Word·RTF", hwp: "한글(HWP)", txt: "텍스트", djvu: "DjVu",
-  epub: "EPUB", archive: "압축파일", chm: "CHM", "image-folder": "이미지 묶음", file: "기타"
+  epub: "EPUB", archive: "압축파일", chm: "CHM", "image-folder": "이미지 묶음",
+  "audio-folder": "음원 묶음", "web-folder": "웹페이지 묶음", file: "기타"
 };
 const DOC_EXT_RE = /\.(pdf|djvu?|epub|docx?|rtf|hwpx?|txt|zip|rar|7z|chm)$/i;
 
@@ -658,7 +659,7 @@ function buildDocIndex() {
   while (stmt.step()) {
     var r = stmt.getAsObject();
     var kind = r.kind || "pdf";
-    var isFolder = kind === "image-folder";
+    var isFolder = /-folder$/.test(kind);
     var name = isFolder ? (r.filename || "") : (r.filename || "").replace(DOC_EXT_RE, "");
     var rel = r.relpath || "";
     var dir = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
@@ -1237,15 +1238,16 @@ function driveFolderUrl(id) {
 }
 
 function openLink(d, label) {
-  var url = d.kind === "image-folder" ? driveFolderUrl(d.drive_id) : driveViewUrl(d.drive_id);
+  var url = /-folder$/.test(d.kind) ? driveFolderUrl(d.drive_id) : driveViewUrl(d.drive_id);
   if (!url) return '<span class="no-drive">Drive ID 없음</span>';
   return '<a class="btn-primary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' +
     escapeHtml(label) + ' ↗</a>';
 }
 
 function cardHtml(r) {
-  var isFolder = r.kind === "image-folder";
-  var sizeText = isFolder ? "이미지 " + r.items.toLocaleString() + "장"
+  var isFolder = /-folder$/.test(r.kind);
+  var unit = { "audio-folder": ["음원 ", "개"], "web-folder": ["웹페이지 ", "쪽"] }[r.kind] || ["이미지 ", "장"];
+  var sizeText = isFolder ? unit[0] + r.items.toLocaleString() + unit[1]
     : (r.size ? (r.size / 1e6).toFixed(1) + " MB" : "");
   var heading = r.nameTitle || r.name;
   var badge = r.kind !== "pdf"

@@ -252,7 +252,7 @@ def check_drive(cfg: dict, args) -> None:
         non_pdf = total - exts.get(".pdf", 0)
         if total and non_pdf / total > 0.2:
             warn(f"{folder}: PDF가 아닌 파일이 {non_pdf:,}개 ({non_pdf * 100 // total}%) — "
-                 "현재 색인 대상은 .pdf뿐")
+                 "config.yaml의 file_extensions에 없는 형식은 묶음 폴더(이미지·음원·웹페이지)로만 색인된다")
         for sub, n in subs.most_common(30):
             print(f"      {n:>6,}  {sub}")
 

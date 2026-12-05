@@ -367,3 +367,35 @@ def test_alias_search_links_spellings_across_scripts():
     assert got[8][0] == ["mmk 24.18"]
     assert got[9][0] == []                               # unknown spelling: no expansion
     assert got[10] == [["Vasubandhu"], []]
+
+
+# ---- audio and web bundles --------------------------------------------------
+
+def test_audio_and_web_folders_become_one_document_each(drive):
+    for i in range(3):
+        drive.add(f"Lib/Hindi course/Unit 1/a{i}.mp3")
+        drive.add(f"Lib/Hindi course/Unit 2/b{i}.mp3")
+    drive.add("Lib/Hindi course/intro.mp3")            # the course folder is the bundle
+    drive.add("Lib/Pali Names/index.htm")
+    for i in range(6):
+        drive.add(f"Lib/Pali Names/a/p{i}.htm")
+    for i in range(sk.IMAGE_FOLDER_MIN):
+        drive.add(f"Lib/Pali Names/img/i{i}.gif")       # a site's pictures, not a document
+    drive.add("Lib/Shelf/saved.html")                   # too few pages
+    drive.add("Lib/Shelf/Book.pdf")
+    for i in range(5):                                  # pages outnumbered by documents
+        drive.add(f"Lib/Seminar/page{i}.htm")
+    for i in range(8):
+        drive.add(f"Lib/Seminar/Paper {i}.pdf")
+    drive.add("Lib/Site/_vti_cnf/x.htm")
+    _with_extensions(drive, [".pdf"])
+    cfg = yaml.safe_load(drive.cfg_path.read_text(encoding="utf-8"))
+    cfg["exclude_patterns"] = cfg.get("exclude_patterns", []) + ["_vti_*"]
+    drive.cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    assert drive.index("--no-body") == 0
+    rows = [r for r in drive.rows().values() if not r["is_deleted"]]
+    bundles = {(r["kind"], r["filename"], r["item_count"]) for r in rows if r["kind"].endswith("-folder")}
+    assert bundles == {("audio-folder", "Hindi course", 7), ("web-folder", "Pali Names", 7)}
+    assert sum(r["kind"] == "pdf" for r in rows) == 9
+    assert drive.index("--no-body") == 0                # unchanged on a second run
+    assert sum(1 for r in drive.rows().values() if not r["is_deleted"]) == len(rows)

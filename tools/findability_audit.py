@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     docs: list[dict] = []
     for r in rows:
         k = (unicodedata.normalize("NFC", r["filename"] or ""), r["size"] or 0)
-        if r.get("kind") != "image-folder" and k in seen:
+        if not (r.get("kind") or "").endswith("-folder") and k in seen:
             continue
         seen.add(k)
         docs.append(r)
