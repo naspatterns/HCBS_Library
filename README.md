@@ -91,6 +91,15 @@ python indexer/build_search.py                # 4. 본문 검색 인덱스 갱�
 
 브라우저 쪽 규칙(`web/app.js`의 `foldText`, `looseLatin`)은 색인기와 같아야 하며 `tests/fixtures/fold_vectors.json`이 양쪽을 검증한다.
 
+### 사람이 관리하는 파일 (`data/authority/`)
+
+재색인해도 지워지지 않는다. 고친 뒤에는 Drive를 다시 훑지 않고 `python indexer/build_index.py --derived-only`만 돌리면 카탈로그에 반영된다.
+
+- `aliases.tsv` — **별칭 사전**. 한 줄이 한 인물·문헌·학파이고 표기를 `|`로 나열한다(`Nāgārjuna | 龍樹 | 나가르주나 | klu sgrub`). 검색어가 그중 하나면 나머지 표기로도 찾고, 화면에 "함께 검색"으로 알려 준다. 로마자 3자 이하 약호(`PV`, `MMK`)는 검색어로 인식만 한다. `python tools/alias_report.py`가 표기별 적중 건수 검토표(`data/alias_report.tsv`)를 만든다.
+- `overrides.tsv` — **수동 보정**. Drive 파일 ID별로 제목·저자·연도·메모를 적으면 파일명처럼 검색되고 카드에 "확인된 서지"로 표시된다.
+
+사이트의 **폴더 훑어보기** 탭은 검색어 없이 폴더를 따라 내려가며 본다. 주소(`#browse=폴더 경로`)를 그대로 공유할 수 있다.
+
 찾기 어려운 자료가 얼마나 남았는지는 `python tools/findability_audit.py [--report]`로 확인한다.
 
 ### 변경사항 게시 (GitHub Pages 배포)

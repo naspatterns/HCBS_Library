@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261205b"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261206a"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -651,7 +651,7 @@ function buildDocIndex() {
     "SELECT drive_id, filename, title, authors, year, folder, relpath, size," +
     " publisher, journal, keywords, " +
     ["kind", "item_count", "name_author", "name_year", "name_title",
-     "search_path", "search_extra"].map(opt).join(", ") +
+     "search_path", "search_extra", "verified", "note"].map(opt).join(", ") +
     " FROM documents WHERE is_deleted = 0"
   );
   var groups = {};
@@ -664,7 +664,9 @@ function buildDocIndex() {
     var dir = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
     var at = r.folder ? dir.indexOf(r.folder) : -1;
     if (at > 0) dir = dir.slice(at);
-    var kName = foldText(name);
+    // A curator's title/author/note (overrides.tsv) is searched like the filename.
+    var kName = foldText(r.verified
+      ? [name, r.name_title, r.name_author, r.note].filter(Boolean).join(" ") : name);
     var kTitle = foldText(r.title);
     // Extracted title/authors (PDF text, Crossref lookup) are often those of
     // a different paper. Show them only when the filename corroborates them:
@@ -682,6 +684,7 @@ function buildDocIndex() {
       drive_id: r.drive_id, name: name, folder: r.folder || "", dir: dir, size: r.size,
       kind: kind, items: r.item_count || 0,
       nameTitle: r.name_title || "", nameAuthor: r.name_author || "",
+      verified: !!r.verified, note: r.note || "",
       title: trusted ? r.title : "", authors: trusted ? (r.authors || "") : "",
       journal: r.journal || "", publisher: r.publisher || "",
       shownYear: r.name_year || yearFromName(name, r.year),
@@ -699,6 +702,65 @@ function buildDocIndex() {
     docs.push(d);
   }
   stmt.free();
+  loadAliases();
+}
+
+// ---- Alias dictionary (data/authority/aliases.tsv, shipped in the catalog) ----
+// A query word or phrase that is one spelling of a person, text or school is
+// also searched under the other spellings on its line:
+//   용수 → Nāgārjuna, 龍樹, ナーガールジュナ, klu sgrub …
+
+let aliasGroups = {};    // grp → { shown: [as written], search: [folded search forms] }
+let aliasKeys = {};      // lookup key → [{ g: grp, exact: form as written | null }]
+const ALIAS_MAX_WORDS = 4;
+
+// Same rule as is_trigger_only in indexer/search_keys.py.
+function aliasTriggerOnly(folded) {
+  var s = folded.replace(/ /g, "");
+  return /^[a-z0-9]+$/.test(s) ? s.length <= 3 : s.length <= 1;
+}
+
+function loadAliases() {
+  aliasGroups = {};
+  aliasKeys = {};
+  var res;
+  try { res = db.exec("SELECT grp, form, shown FROM aliases ORDER BY grp, rowid"); }
+  catch (e) { return; }                       // older catalog without the table
+  if (!res.length) return;
+  var addKey = function (key, g, exact) {
+    if (!key) return;
+    var list = aliasKeys[key] || (aliasKeys[key] = []);
+    for (var i = 0; i < list.length; i++) if (list[i].g === g && list[i].exact === exact) return;
+    list.push({ g: g, exact: exact });
+  };
+  res[0].values.forEach(function (v) {
+    var g = v[0], form = v[1], f = foldText(form);
+    if (!f) return;
+    var grp = aliasGroups[g] || (aliasGroups[g] = { shown: [], search: [] });
+    if (v[2]) grp.shown.push(form);
+    var compact = f.replace(/ /g, "");
+    // A one- or two-letter abbreviation must be typed exactly as written (PV, not pv).
+    var exact = /^[a-z0-9]{1,2}$/.test(compact) ? form.normalize("NFC") : null;
+    var loose = looseLatin(f), reading = readHanja(f);
+    [f, loose, reading, compact].forEach(function (k) { addKey(k, g, exact); });
+    if (aliasTriggerOnly(f)) return;
+    [f, loose, reading].forEach(function (k) {
+      if (k && grp.search.indexOf(k) < 0) grp.search.push(k);
+    });
+  });
+}
+
+// Alias groups a run of query words belongs to. `raw` is the text as typed.
+function aliasLookup(folded, raw) {
+  var keys = [folded, looseLatin(folded), readHanja(folded), folded.replace(/ /g, "")];
+  var found = [];
+  keys.forEach(function (k) {
+    (aliasKeys[k] || []).forEach(function (e) {
+      if (e.exact && e.exact !== raw) return;
+      if (found.indexOf(e.g) < 0) found.push(e.g);
+    });
+  });
+  return found;
 }
 
 function fillFilters() {
@@ -740,8 +802,11 @@ function termForms(t) {
   return forms;
 }
 
-function parseQuery(q) {
-  var out = { terms: [], not: [], author: [], folder: [], years: null };
+// terms: [{ parts: [forms, …], alias: [search forms], label: text typed }]
+// A term matches when every part matches, or when any alias form does.
+function parseQuery(q, noAlias) {
+  var out = { terms: [], not: [], author: [], folder: [], years: null, aliased: [] };
+  var plain = [];          // unquoted words in order; null marks a break
   var m;
   QUERY_RE.lastIndex = 0;
   while ((m = QUERY_RE.exec(q))) {
@@ -757,11 +822,60 @@ function parseQuery(q) {
     if (!folded) continue;
     // A quoted phrase stays one term; loose words are matched one by one.
     var parts = m[3] != null ? [folded] : folded.split(" ");
-    var bucket = m[1] ? out.not : field === "author" ? out.author : field === "folder" ? out.folder : out.terms;
+    if (!m[1] && !field) {
+      if (m[3] != null) {        // a quoted phrase is searched exactly as written
+        out.terms.push({ parts: [termForms(folded)], alias: [], label: raw });
+        plain.push(null);
+      } else {
+        parts.forEach(function (p) {
+          plain.push({ k: p, raw: parts.length === 1 ? raw.normalize("NFC") : p });
+        });
+      }
+      continue;
+    }
+    var bucket = m[1] ? out.not : field === "author" ? out.author : out.folder;
     parts.forEach(function (p) { bucket.push(termForms(p)); });
+    plain.push(null);
+  }
+  // Longest run of words that is a known spelling becomes one term.
+  for (var i = 0; i < plain.length;) {
+    if (!plain[i]) { i++; continue; }
+    var taken = 1, groups = [];
+    if (!noAlias) {
+      for (var n = Math.min(ALIAS_MAX_WORDS, plain.length - i); n >= 1 && !groups.length; n--) {
+        var run = plain.slice(i, i + n);
+        if (run.indexOf(null) >= 0) continue;
+        groups = aliasLookup(run.map(function (x) { return x.k; }).join(" "),
+                             run.map(function (x) { return x.raw; }).join(" "));
+        if (groups.length) taken = n;
+      }
+    }
+    var words = plain.slice(i, i + taken);
+    var term = {
+      parts: words.map(function (x) { return termForms(x.k); }),
+      alias: [], label: words.map(function (x) { return x.raw; }).join(" ")
+    };
+    if (groups.length) {
+      var own = {}, shown = [];
+      term.parts.forEach(function (f) { f.forEach(function (x) { own[x] = true; }); });
+      var typed = foldText(term.label);
+      groups.forEach(function (g) {
+        aliasGroups[g].search.forEach(function (f) {
+          if (!own[f] && term.alias.indexOf(f) < 0) term.alias.push(f);
+        });
+        aliasGroups[g].shown.forEach(function (f) {
+          if (foldText(f) !== typed && shown.indexOf(f) < 0) shown.push(f);
+        });
+      });
+      if (term.alias.length) out.aliased.push({ label: term.label, forms: shown });
+    }
+    out.terms.push(term);
+    i += taken;
   }
   return out;
 }
+
+let lastAliased = [];    // alias expansions used by the latest full search
 
 function hasAny(hay, forms) {
   for (var i = 0; i < forms.length; i++) if (hay.indexOf(forms[i]) >= 0) return true;
@@ -771,8 +885,9 @@ function hasAny(hay, forms) {
 // Ranking: a word found in the filename outweighs one found in the folder
 // path, which outweighs one found only through an alternate spelling or the
 // extracted metadata. Among equals, shorter names first, then alphabetical.
-function searchDocs(q, folder, kind, nameOnly) {
-  var pq = parseQuery(q);
+function searchDocs(q, folder, kind, nameOnly, noAlias) {
+  var pq = parseQuery(q, nameOnly || noAlias);
+  if (!nameOnly) lastAliased = pq.aliased;
   if (!pq.terms.length && !pq.author.length && !pq.folder.length && !pq.years) return [];
   var hits = [];
   for (var i = 0; i < docs.length; i++) {
@@ -784,13 +899,27 @@ function searchDocs(q, folder, kind, nameOnly) {
     var ok = true, score = 0, inName = 0, t;
     var padded = " " + d.kName;
     for (t = 0; t < pq.terms.length && ok; t++) {
-      var forms = pq.terms[t], strict = forms[0];
-      if (d.kName.indexOf(strict) >= 0) {
-        inName++;
-        score += padded.indexOf(" " + strict) >= 0 ? 35 : 30;
-      } else if (d.kPath.indexOf(strict) >= 0) score += 12;
-      else if (hasAny(hay, forms)) score += 4;
-      else ok = false;
+      var term = pq.terms[t], ts = 0, named = 0, all = true;
+      for (var p = 0; p < term.parts.length && all; p++) {
+        var forms = term.parts[p], strict = forms[0];
+        if (d.kName.indexOf(strict) >= 0) {
+          named++;
+          ts += padded.indexOf(" " + strict) >= 0 ? 35 : 30;
+        } else if (d.kPath.indexOf(strict) >= 0) ts += 12;
+        else if (hasAny(hay, forms)) ts += 4;
+        else all = false;
+      }
+      if (all && named === term.parts.length) { inName++; score += ts; continue; }
+      // Another spelling of the same name: just below the spelling as typed.
+      var as = 0;
+      if (term.alias.length) {
+        if (hasAny(d.kName, term.alias)) as = 28 * term.parts.length;
+        else if (!nameOnly && hasAny(d.kPath, term.alias)) as = 10 * term.parts.length;
+        else if (!nameOnly && hasAny(d.kAll, term.alias)) as = 4 * term.parts.length;
+      }
+      if (!all && !as) { ok = false; break; }
+      if (as >= 28 && (!all || as > ts)) inName++;
+      score += all ? Math.max(ts, as) : as;
     }
     for (t = 0; t < pq.not.length && ok; t++) if (hasAny(d.kAll, pq.not[t])) ok = false;
     for (t = 0; t < pq.author.length && ok; t++) {
@@ -874,7 +1003,43 @@ function runSearch() {
     return;
   }
 
-  renderResults(searchDocs(q, folderEl ? folderEl.value : "", kindEl ? kindEl.value : "", false), q);
+  var plainOnly = aliasOffFor === q;
+  if (!plainOnly) aliasOffFor = null;
+  renderResults(searchDocs(q, folderEl ? folderEl.value : "", kindEl ? kindEl.value : "", false, plainOnly), q);
+}
+
+let aliasOffFor = null;  // the query the reader asked to search without aliases
+
+// "함께 검색: 龍樹, Nāgārjuna …" under the result count, with a way to turn it off.
+function renderAliasNote(q) {
+  var old = document.getElementById("alias-note");
+  if (old) old.remove();
+  var off = aliasOffFor === q;
+  if (!lastAliased.length && !off) return;
+  var note = document.createElement("div");
+  note.id = "alias-note";
+  note.className = "alias-note";
+  var link = document.createElement("a");
+  link.href = "#";
+  if (off) {
+    note.appendChild(document.createTextNode("입력한 표기로만 찾았습니다. "));
+    link.textContent = "다른 표기도 함께 찾기";
+  } else {
+    lastAliased.forEach(function (a) {
+      var line = document.createElement("span");
+      var forms = a.forms.slice(0, 8).join(", ") + (a.forms.length > 8 ? " …" : "");
+      line.textContent = "함께 검색 — " + a.label + ": " + forms + " ";
+      note.appendChild(line);
+    });
+    link.textContent = "입력한 표기로만 찾기";
+  }
+  link.addEventListener("click", function (e) {
+    e.preventDefault();
+    aliasOffFor = off ? null : q;
+    runSearch();
+  });
+  note.appendChild(link);
+  resultsEl.parentNode.insertBefore(note, resultsEl);
 }
 
 // ---- Body search via external API (search_server.py) ----
@@ -1109,7 +1274,10 @@ function cardHtml(r) {
     '</div>' +
     (r.nameAuthor ? '<div class="card-authors">' + escapeHtml(r.nameAuthor) + '</div>' : "") +
     extra +
-    (r.dir ? '<div class="card-path">' + escapeHtml(r.dir.split("/").join(" › ")) + '</div>' : "") +
+    (r.verified ? '<div class="card-verified" title="' + escapeHtml(r.name) + '">' +
+      '<span class="card-verified-label">확인된 서지</span> ' + escapeHtml(r.note || r.name) + '</div>' : "") +
+    (r.dir ? '<div class="card-path"><a href="' + escapeHtml(browseHash(r.dir)) +
+      '" title="이 폴더 훑어보기">' + escapeHtml(r.dir.split("/").join(" › ")) + '</a></div>' : "") +
     places +
     '<div class="card-actions">' +
       '<div class="card-buttons">' + openLink(r, isFolder ? "Drive 폴더 열기" : "Drive에서 열기") + '</div>' +
@@ -1142,6 +1310,7 @@ function renderResults(hits, q) {
   resultsEl.innerHTML = "";
   lastHits = hits;
   shownCount = 0;
+  renderAliasNote(q);
 
   if (!hits.length) {
     statusEl.textContent = "“" + q + "”에 대한 검색 결과가 없습니다.";
@@ -1166,6 +1335,121 @@ function renderResults(hits, q) {
   renderMore();
 }
 
+// ---- Browse: walk the folder tree without a query ----
+// The address keeps the place (#browse=<folder path>), so a folder can be
+// bookmarked or shared and the browser's back button works.
+
+let tree = null;         // folder path → { subs: { name: documents beneath }, docs: [] }
+
+function browseHash(path) {
+  return "#browse=" + encodeURIComponent(path || "");
+}
+
+function browsePathFromHash() {
+  var m = /^#browse=(.*)$/.exec(location.hash);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return ""; }
+}
+
+function buildTree() {
+  tree = { "": { subs: {}, docs: [] } };
+  docs.forEach(function (d) {
+    var parts = d.dir ? d.dir.split("/") : [], at = "";
+    for (var i = 0; i < parts.length; i++) {
+      var node = tree[at];
+      node.subs[parts[i]] = (node.subs[parts[i]] || 0) + 1;
+      at = at ? at + "/" + parts[i] : parts[i];
+      if (!tree[at]) tree[at] = { subs: {}, docs: [] };
+    }
+    tree[at].docs.push(d);
+  });
+}
+
+function nameOrder(a, b) {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function renderBrowse() {
+  if (!tree) buildTree();
+  var path = browsePathFromHash() || "";
+  var node = tree[path];
+  if (!node) { path = ""; node = tree[""]; }
+  var old = document.getElementById("alias-note");
+  if (old) old.remove();
+
+  // Breadcrumb in the status line.
+  statusEl.textContent = "";
+  var crumbs = document.createElement("nav");
+  crumbs.className = "crumbs";
+  crumbs.setAttribute("aria-label", "현재 폴더");
+  var parts = path ? path.split("/") : [], at = "";
+  var add = function (label, target, current) {
+    var el = document.createElement(current ? "span" : "a");
+    el.textContent = label;
+    if (current) el.className = "crumb-current"; else el.href = browseHash(target);
+    crumbs.appendChild(el);
+  };
+  add("도서관", "", !parts.length);
+  parts.forEach(function (p, i) {
+    crumbs.appendChild(document.createTextNode(" › "));
+    at = at ? at + "/" + p : p;
+    add(p, at, i === parts.length - 1);
+  });
+  statusEl.appendChild(crumbs);
+
+  resultsEl.innerHTML = "";
+  var names = Object.keys(node.subs).sort(nameOrder);
+  if (names.length) {
+    var list = document.createElement("ul");
+    list.className = "folder-list";
+    names.forEach(function (n) {
+      var li = document.createElement("li"), a = document.createElement("a");
+      a.href = browseHash(path ? path + "/" + n : n);
+      a.className = "folder-link";
+      var label = document.createElement("span");
+      label.className = "folder-name";
+      label.textContent = n;
+      var count = document.createElement("span");
+      count.className = "folder-count";
+      count.textContent = node.subs[n].toLocaleString() + "건";
+      a.appendChild(label);
+      a.appendChild(count);
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+    resultsEl.appendChild(list);
+  }
+  var summary = document.createElement("p");
+  summary.className = "browse-summary";
+  summary.textContent = (names.length ? "하위 폴더 " + names.length.toLocaleString() + "개 · " : "") +
+    "이 폴더의 자료 " + node.docs.length.toLocaleString() + "건";
+  resultsEl.appendChild(summary);
+
+  lastHits = node.docs.slice().sort(function (a, b) { return nameOrder(a.name, b.name); });
+  shownCount = 0;
+  renderMore();
+  window.scrollTo(0, 0);
+}
+
+function setMode(next) {
+  mode = next;
+  document.body.classList.toggle("mode-browse", mode === "browse");
+  document.querySelectorAll(".mode-tab").forEach(function (b) {
+    var on = b.dataset.mode === mode;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if (MODE_PLACEHOLDER[mode]) qEl.placeholder = MODE_PLACEHOLDER[mode];
+  renderAuthBar();
+  if (mode === "browse") {
+    if (browsePathFromHash() == null) history.replaceState(null, "", browseHash(""));
+    renderBrowse();
+    return;
+  }
+  if (browsePathFromHash() != null) history.replaceState(null, "", location.pathname + location.search);
+  if (qEl.value.trim()) runSearch(); else showWelcome();
+}
+
 // ---- Init ----
 
 async function init() {
@@ -1188,22 +1472,16 @@ async function init() {
   document.querySelectorAll(".mode-tab").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (btn.classList.contains("disabled")) return;
-      document.querySelectorAll(".mode-tab").forEach(function (b) {
-        b.classList.remove("active");
-        b.setAttribute("aria-selected", "false");
-      });
-      btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
-      mode = btn.dataset.mode;
-      qEl.placeholder = MODE_PLACEHOLDER[mode];
-      renderAuthBar();
-      if (qEl.value.trim()) {
-        runSearch();
-      } else {
-        showWelcome();
-      }
+      setMode(btn.dataset.mode);
     });
   });
+
+  // A folder link (card path, breadcrumb, folder list) or a bookmarked address.
+  window.addEventListener("hashchange", function () {
+    if (browsePathFromHash() == null) return;
+    if (mode === "browse") renderBrowse(); else setMode("browse");
+  });
+  if (browsePathFromHash() != null) setMode("browse");
 
   // Search button
   $("#go").addEventListener("click", runSearch);

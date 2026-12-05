@@ -232,3 +232,92 @@ def info_tokens(key: str) -> list[str]:
     """검색에 쓸 만한 단어: 3자 이상 로마자 단어, 또는 2자 이상 한글·한자·가나."""
     return [w for w in key.split()
             if _INFO_LATIN.fullmatch(w) or _INFO_CJK.search(w)]
+
+
+# ---- 별칭 사전·수동 보정 (data/authority/) -----------------------------------
+
+_ASCII_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def is_trigger_only(folded: str) -> bool:
+    """너무 짧아서 다른 자료를 찾는 표기로는 쓰지 않는 별칭 (PV, NB, 基).
+    검색어로 쳤을 때 인식만 한다. web/app.js aliasTriggerOnly 와 같은 규칙."""
+    s = folded.replace(" ", "")
+    if _ASCII_WORD_RE.fullmatch(s):
+        return len(s) <= 3
+    return len(s) <= 1
+
+
+def load_aliases(path) -> list[tuple[str, list[str]]]:
+    """aliases.tsv → [(종류, [표기, …]), …]. 없는 파일이면 빈 목록."""
+    out: list[tuple[str, list[str]]] = []
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = unicodedata.normalize("NFC", line).strip()
+        if not line or line.startswith("#") or "\t" not in line:
+            continue
+        kind, rest = line.split("\t", 1)
+        forms, seen = [], set()
+        for f in rest.split("|"):
+            f = f.strip()
+            k = fold_text(f)
+            if k and k not in seen:
+                seen.add(k)
+                forms.append(f)
+        if len(forms) >= 2:
+            out.append((kind.strip(), forms))
+    return out
+
+
+def alias_hidden_forms(forms: list[str]) -> list[str]:
+    """한자 표기의 두음법칙 독음(龍樹 → 용수) 가운데 줄에 없는 것.
+    화면에는 안 보이지만 한글로 친 검색어를 같은 줄로 이어 준다."""
+    have = {fold_text(f) for f in forms}
+    out: list[str] = []
+    for f in forms:
+        if not _HANJA_RUN_RE.fullmatch(f.replace(" ", "")):
+            continue
+        r = fold_text(reading_law(f))
+        if r and r not in have and not _HANJA_RUN_RE.search(r):
+            have.add(r)
+            out.append(r)
+    return out
+
+
+def alias_search_forms(form: str, table: Optional[dict] = None) -> list[str]:
+    """한 표기를 자료에서 찾을 때 쓰는 키들 (엄격, 느슨한 로마자, 한자 본음)."""
+    f = fold_text(form)
+    if not f or is_trigger_only(f):
+        return []
+    out = [f]
+    loose = loose_latin(f)
+    if loose != f:
+        out.append(loose)
+    if _HANJA_RUN_RE.search(f):
+        table = table if table is not None else _hanja_table()
+        raw = "".join(table.get(ch, ch) for ch in f)
+        if raw != f:
+            out.append(raw)
+    return out
+
+
+def load_overrides(path) -> dict[str, dict]:
+    """overrides.tsv → {id: {"title", "authors", "year", "note"}}."""
+    out: dict[str, dict] = {}
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        cols = [unicodedata.normalize("NFC", c).strip() for c in line.split("\t")]
+        cols += [""] * (5 - len(cols))
+        if cols[0] in ("", "id"):
+            continue
+        year = int(cols[3]) if re.fullmatch(r"\d{4}", cols[3]) else None
+        out[cols[0]] = {"title": cols[1], "authors": cols[2], "year": year, "note": cols[4]}
+    return out

@@ -189,3 +189,181 @@ def test_audit_tool_runs_on_a_catalog(drive, capsys):
     assert drive.index("--no-body") == 0
     assert mod.main(["--db", str(drive.db)]) == 0
     assert "활성 문서 2건" in capsys.readouterr().out
+
+
+# ---- data/authority: aliases and overrides ----------------------------------
+
+def _authority(tmp_path, aliases="", overrides=""):
+    d = tmp_path / "authority"
+    d.mkdir(exist_ok=True)
+    (d / "aliases.tsv").write_text(aliases, encoding="utf-8")
+    (d / "overrides.tsv").write_text(overrides, encoding="utf-8")
+    return d
+
+
+def test_alias_file_is_read_line_by_line(tmp_path):
+    d = _authority(tmp_path, aliases=(
+        "# 설명\n"
+        "인물\tNāgārjuna | 龍樹 | 나가르주나 | nagarjuna\n"   # last one folds to the first
+        "문헌\tPramāṇavārttika | PV\n"
+        "문헌\t혼자\n"                                         # one spelling: nothing to link
+        "탭 없는 줄\n"))
+    assert sk.load_aliases(d / "aliases.tsv") == [
+        ("인물", ["Nāgārjuna", "龍樹", "나가르주나"]),
+        ("문헌", ["Pramāṇavārttika", "PV"])]
+    assert sk.load_aliases(d / "missing.tsv") == []
+
+
+def test_alias_forms_for_matching():
+    assert sk.is_trigger_only("pv") and sk.is_trigger_only("mmk") and sk.is_trigger_only("基")
+    assert not sk.is_trigger_only("akbh") and not sk.is_trigger_only("中論")
+    assert sk.alias_search_forms("PV") == []
+    assert sk.alias_search_forms("Nāṭyaśāstra") == ["natyasastra"]
+    assert sk.alias_search_forms("Śaṅkara") == ["sankara"]
+    assert sk.alias_search_forms("Tsong kha pa") == ["tsong kha pa"]
+    assert sk.alias_search_forms("龍樹") == ["龍樹", "룡수"]
+    # 龍樹 is typed 용수 in Korean; the reading is added unless the line has it.
+    assert sk.alias_hidden_forms(["Nāgārjuna", "龍樹"]) == ["용수"]
+    assert sk.alias_hidden_forms(["中論", "중론"]) == []
+
+
+def test_overrides_and_aliases_reach_the_catalog(drive, tmp_path):
+    import sqlite3
+
+    import build_index
+    drive.add("Lib/DB/Yano_Mi_1976_1764.pdf")
+    drive.add("Lib/DB/Other_1990.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    conn = sqlite3.connect(drive.db)
+    doc_id = conn.execute(
+        "SELECT id FROM documents WHERE filename LIKE 'Yano%'").fetchone()[0]
+    d = _authority(
+        tmp_path,
+        aliases="인물\tNāgārjuna | 龍樹 | 竜樹\n",
+        overrides=f"id\ttitle\tauthors\tyear\tnote\n"
+                  f"{doc_id}\tインド医学概論\t矢野道雄\t\t의학사\n"
+                  f"no-such-id\tX\t\t\t\n")
+    info = build_index.refresh_derived(conn, d)
+    assert info["overrides"] == 1 and info["alias_groups"] == 1
+    title, author, year, verified, note, extra = conn.execute(
+        "SELECT name_title, name_author, name_year, verified, note, search_extra "
+        "FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    assert (title, author, year, verified, note) == ("インド医学概論", "矢野道雄", 1976, 1, "의학사")
+    assert "의학개론" in extra                      # reading of the verified title
+    assert conn.execute(
+        "SELECT verified FROM documents WHERE filename LIKE 'Other%'").fetchone()[0] == 0
+    assert conn.execute("SELECT form, shown FROM aliases ORDER BY rowid").fetchall() == [
+        ("Nāgārjuna", 1), ("龍樹", 1), ("竜樹", 1), ("용수", 0)]
+    readings = dict(conn.execute("SELECT ch, reading FROM hanja_readings"))
+    assert readings["龍"] == readings["竜"] == "룡"   # alias hanja are readable in the browser
+    # Taking the override away restores what the filename says.
+    info = build_index.refresh_derived(conn, _authority(tmp_path))
+    assert conn.execute(
+        "SELECT name_title, verified FROM documents WHERE id = ?", (doc_id,)).fetchone() == ("", 0)
+    conn.close()
+
+
+def test_derived_only_does_not_need_the_drive(drive, monkeypatch, tmp_path, capsys):
+    import sqlite3
+
+    import build_index
+    drive.add("Lib/A/龍樹論集.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    monkeypatch.setattr(build_index, "AUTHORITY_DIR",
+                        _authority(tmp_path, aliases="인물\tNāgārjuna | 龍樹\n"))
+    cfg = yaml.safe_load(drive.cfg_path.read_text(encoding="utf-8"))
+    cfg["drive_root"] = str(tmp_path / "gone")          # Drive not mounted
+    drive.cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    assert build_index.main(["--config", str(drive.cfg_path), "--db", str(drive.db),
+                             "--derived-only"]) == 0
+    conn = sqlite3.connect(drive.db)
+    assert conn.execute("SELECT count(*) FROM aliases").fetchone()[0] == 3
+    assert conn.execute("SELECT count(*) FROM documents WHERE is_deleted = 0").fetchone()[0] == 1
+    conn.close()
+
+
+def test_alias_report_tool(drive, tmp_path, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "alias_report", REPO / "tools" / "alias_report.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    drive.add("Lib/A/龍樹論集.pdf")
+    drive.add("Lib/A/Nagarjuna's Middle Way.pdf")
+    drive.add("Lib/A/Unrelated.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    d = _authority(tmp_path, aliases="인물\tNāgārjuna | 竜樹 | NJ\n")
+    out = tmp_path / "report.tsv"
+    assert mod.main(["--db", str(drive.db), "--aliases", str(d / "aliases.tsv"),
+                     "--out", str(out)]) == 0
+    row = out.read_text(encoding="utf-8-sig").splitlines()[1].split("\t")
+    assert row[1] == "Nāgārjuna" and row[2] == "2"
+    assert "竜樹: 1" in row[3] and "NJ: (약호)" in row[3]
+
+
+# ---- alias search in the browser --------------------------------------------
+
+def _alias_search(queries, alias_rows, names, readings):
+    """Run searchDocs from app.js in node over documents named `names`."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    js = (REPO / "web" / "app.js").read_text(encoding="utf-8")
+    pats = [r"^const LOOSE_RULES = \[.*?^\];\n", r"^const FIELD_NAMES = \{.*?^\};\n",
+            r"^const QUERY_RE = .*?\n", r"^const ALIAS_MAX_WORDS = .*?\n"]
+    pats += [rf"^function {n}\(.*?^}}\n" for n in (
+        "foldText", "looseLatin", "readHanja", "aliasTriggerOnly", "loadAliases",
+        "aliasLookup", "termForms", "parseQuery", "hasAny", "searchDocs")]
+    src = "\n".join(re.search(p, js, re.S | re.M).group(0) for p in pats)
+    script = """
+let hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [], docs = [], db;
+""" + src + """
+const a = JSON.parse(process.argv[1]);
+hanjaReading = a.readings;
+db = { exec: () => [{ values: a.aliases }] };
+loadAliases();
+docs = a.names.map(n => { const d = { name: n, kName: foldText(n), kPath: "", kAuthor: "",
+  kAll: foldText(n) + " " + looseLatin(foldText(n)) + " " + readHanja(foldText(n)),
+  folder: "", kind: "pdf", shownYear: null }; d.group = [d]; return d; });
+console.log(JSON.stringify(a.queries.map(q => {
+  const off = q.startsWith("!");
+  const hits = searchDocs(off ? q.slice(1) : q, "", "", false, off).map(d => d.name);
+  return [hits, lastAliased.map(x => x.forms)];
+})));"""
+    out = subprocess.run(
+        [node, "-e", script, json.dumps({
+            "queries": queries, "aliases": alias_rows, "names": names, "readings": readings})],
+        capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_alias_search_links_spellings_across_scripts():
+    aliases = [[1, "Nāgārjuna", 1], [1, "龍樹", 1], [1, "竜樹", 1], [1, "klu sgrub", 1], [1, "용수", 0],
+               [2, "Pramāṇavārttika", 1], [2, "PV", 1], [2, "量評釈", 1],
+               [3, "Mūlamadhyamakakārikā", 1], [3, "MMK", 1], [3, "中論", 1]]
+    names = ["Nagarjuna's Middle Way", "龍樹論集", "竜樹の空観", "klu sgrub lugs", "용수의 논리",
+             "Pramanavarttika chapter 1", "量評釈の研究", "PV 1.1", "pvc pipes",
+             "中論 註", "mmk 24.18", "Vasubandhu"]
+    readings = {"龍": "룡", "竜": "룡", "樹": "수", "量": "량", "評": "평", "釈": "석", "中": "중", "論": "론"}
+    person = {"Nagarjuna's Middle Way", "龍樹論集", "竜樹の空観", "klu sgrub lugs", "용수의 논리"}
+    got = _alias_search(
+        ["nagarjuna", "용수", "竜樹", "klu sgrub", "!용수", '"용수"',
+         "PV", "pv", "mmk 24", "나가르주나 論集", "vasubandhu"],
+        aliases, names, readings)
+    for i in range(4):
+        assert set(got[i][0]) == person, i
+    assert got[0][0][0] == "Nagarjuna's Middle Way"      # spelling as typed comes first
+    assert got[1][0][0] == "용수의 논리"
+    assert got[1][1] == [["Nāgārjuna", "龍樹", "竜樹", "klu sgrub"]]   # hidden 용수 is not listed
+    assert got[4] == [["용수의 논리"], []]                # aliases switched off
+    assert got[5] == [["용수의 논리"], []]                # a quoted phrase is exact
+    # PV as typed is the abbreviation; pv is just two letters.
+    assert set(got[6][0]) == {"PV 1.1", "pvc pipes", "Pramanavarttika chapter 1", "量評釈の研究"}
+    assert set(got[7][0]) == {"PV 1.1", "pvc pipes"} and got[7][1] == []
+    # A short form finds its texts but is not itself spread as a search form.
+    assert got[8][0] == ["mmk 24.18"]
+    assert got[9][0] == []                               # unknown spelling: no expansion
+    assert got[10] == [["Vasubandhu"], []]

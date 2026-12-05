@@ -201,7 +201,18 @@ CREATE TABLE IF NOT EXISTS documents (
     name_year   INTEGER,
     name_title  TEXT,
     search_path TEXT,                -- folded folder path, for search
-    search_extra TEXT                -- alternate spellings: loose romanisation, hanja readings
+    search_extra TEXT,               -- alternate spellings: loose romanisation, hanja readings
+    verified    INTEGER DEFAULT 0,   -- 1: name_* come from data/authority/overrides.tsv
+    note        TEXT                 -- curator's note from overrides.tsv
+);
+
+-- data/authority/aliases.tsv: the spellings of one person/text/school share a
+-- grp. shown = 0 marks a derived Korean reading that is matched but not listed.
+CREATE TABLE IF NOT EXISTS aliases (
+    grp   INTEGER NOT NULL,
+    kind  TEXT,
+    form  TEXT NOT NULL,
+    shown INTEGER DEFAULT 1
 );
 
 -- Readings for the hanja that occur in the catalog, so the browser can turn
@@ -240,7 +251,8 @@ def open_db(db_path: Path) -> sqlite3.Connection:
                        ("kind", "TEXT"), ("item_count", "INTEGER"),
                        ("name_author", "TEXT"), ("name_year", "INTEGER"),
                        ("name_title", "TEXT"), ("search_path", "TEXT"),
-                       ("search_extra", "TEXT")]:
+                       ("search_extra", "TEXT"),
+                       ("verified", "INTEGER DEFAULT 0"), ("note", "TEXT")]:
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {ctype}")
     conn.commit()
@@ -467,11 +479,22 @@ def upsert_image_folder(conn: sqlite3.Connection, key: str, drive_id: str | None
     )
 
 
-def refresh_derived(conn: sqlite3.Connection) -> None:
+AUTHORITY_DIR = Path(__file__).resolve().parent.parent / "data" / "authority"
+
+
+def refresh_derived(conn: sqlite3.Connection,
+                    authority_dir: Optional[Path] = None) -> dict:
     """Recompute the columns that depend only on a document's name and
     location: kind, parsed filename, search keys. Cheap, so it runs over
     every active row on each build rather than being threaded through the
-    insert/move paths."""
+    insert/move paths.
+
+    Also merges the hand-kept files in data/authority/: overrides.tsv
+    (verified title/author/year for a document) and aliases.tsv."""
+    authority_dir = authority_dir or AUTHORITY_DIR
+    overrides = search_keys.load_overrides(authority_dir / "overrides.tsv")
+    aliases = search_keys.load_aliases(authority_dir / "aliases.tsv")
+    used: set[str] = set()
     rows = conn.execute(
         "SELECT id, filename, relpath, folder, kind FROM documents WHERE is_deleted = 0"
     ).fetchall()
@@ -487,20 +510,46 @@ def refresh_derived(conn: sqlite3.Connection) -> None:
             kind = search_keys.kind_of(filename)
             name = search_keys.strip_ext(filename)
             parsed = search_keys.parse_filename(filename)
+        ov = overrides.get(doc_id)
+        note = ""
+        if ov:
+            used.add(doc_id)
+            parsed = {"author": ov["authors"] or parsed["author"],
+                      "year": ov["year"] or parsed["year"],
+                      "title": ov["title"] or parsed["title"]}
+            note = ov["note"]
+            # The verified text is searched like the filename itself.
+            name = " ".join(x for x in (name, ov["title"], ov["authors"], note) if x)
         chars |= search_keys.hanja_chars(name + " " + relpath)
         conn.execute(
             "UPDATE documents SET kind = ?, name_author = ?, name_year = ?, "
-            "name_title = ?, search_path = ?, search_extra = ? WHERE id = ?",
+            "name_title = ?, search_path = ?, search_extra = ?, verified = ?, "
+            "note = ? WHERE id = ?",
             (kind, parsed["author"], parsed["year"], parsed["title"],
              search_keys.path_key(relpath, folder),
-             search_keys.extra_key(name, relpath, folder), doc_id),
+             search_keys.extra_key(name, relpath, folder),
+             1 if ov else 0, note, doc_id),
         )
+    for missing in sorted(set(overrides) - used):
+        print(f"[warn] overrides.tsv: 카탈로그에 없는 id {missing}", file=sys.stderr)
+
+    conn.execute("DELETE FROM aliases")
+    alias_rows = []
+    for grp, (akind, forms) in enumerate(aliases, 1):
+        chars |= search_keys.hanja_chars(" ".join(forms))
+        alias_rows += [(grp, akind, f, 1) for f in forms]
+        alias_rows += [(grp, akind, f, 0) for f in search_keys.alias_hidden_forms(forms)]
+    conn.executemany(
+        "INSERT INTO aliases (grp, kind, form, shown) VALUES (?, ?, ?, ?)", alias_rows)
+
     table = search_keys._hanja_table()
     conn.execute("DELETE FROM hanja_readings")
     conn.executemany(
         "INSERT INTO hanja_readings (ch, reading) VALUES (?, ?)",
         [(ch, table[ch]) for ch in sorted(chars) if ch in table])
     conn.commit()
+    return {"documents": len(rows), "overrides": len(used),
+            "alias_groups": len(aliases), "alias_forms": len(alias_rows)}
 
 
 # ---- Main loop --------------------------------------------------------------
@@ -657,6 +706,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-mass-delete", action="store_true",
                     help="Proceed even if more than 5%% of the catalog would be "
                          "marked deleted")
+    ap.add_argument("--derived-only", action="store_true",
+                    help="Do not look at Drive: only recompute search keys and "
+                         "re-read data/authority/ (aliases.tsv, overrides.tsv)")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="Print each file as it's processed")
     args = ap.parse_args(argv)
@@ -668,6 +720,17 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_root = here.parent
     db_path = Path(args.db) if args.db else repo_root / "data" / "catalog.sqlite"
+
+    if args.derived_only:
+        if not db_path.exists():
+            print(f"[abort] {db_path} 가 없습니다.", file=sys.stderr)
+            return 1
+        conn = open_db(db_path)
+        info = refresh_derived(conn)
+        conn.execute("VACUUM")
+        conn.close()
+        print(json.dumps({"db": str(db_path), **info}, indent=2, ensure_ascii=False))
+        return 0
 
     # Refuse to run against a missing Drive mount / renamed include folder:
     # everything under it would otherwise be soft-deleted below.

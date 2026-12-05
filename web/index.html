@@ -37,6 +37,7 @@
 
   <section class="mode-tabs" role="tablist">
     <button class="mode-tab active" data-mode="meta" role="tab" aria-selected="true">메타데이터 검색</button>
+    <button class="mode-tab" data-mode="browse" role="tab" aria-selected="false" title="검색어 없이 폴더를 따라가며 보기">폴더 훑어보기</button>
     <button class="mode-tab" data-mode="body" role="tab" aria-selected="false" title="OCR 본문 전체 검색 (준비 중)">본문 검색 <small>(준비 중)</small></button>
   </section>
 
@@ -66,6 +67,7 @@
       <li><b>파일명과 폴더 이름</b>을 함께 찾습니다: <code>真言宗全書 21</code>, <code>大正藏 02</code></li>
       <li><b>표기 차이는 무시</b>합니다: <code>siva</code> = <code>Śiva</code>, <code>natyasastra</code> = <code>naaTyazaastra</code>, <code>krishna</code> = <code>kRSNa</code></li>
       <li><b>한자는 한글 독음</b>으로도, 자형이 달라도 찾습니다: <code>중관</code> = <code>中観</code> = <code>中觀</code>, <code>佛教</code> = <code>仏教</code></li>
+      <li><b>이름·문헌의 다른 표기</b>도 함께 찾습니다: <code>용수</code> = <code>Nāgārjuna</code> = <code>龍樹</code>, <code>MMK</code> = <code>中論</code>, <code>구사론</code> = <code>Abhidharmakośa</code></li>
       <li><code>"exact phrase"</code> 붙어 있는 구절 · <code>-단어</code> 제외</li>
       <li><code>저자:kano</code> · <code>연도:1990</code> · <code>연도:1990-1999</code> · <code>폴더:写本</code></li>
       <li>스캔 이미지로만 있는 사본·영인본은 <b>이미지 묶음</b>으로 나오며 Drive 폴더로 연결됩니다.</li>
@@ -87,6 +89,6 @@
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
 <script src="config.js"></script>
-<script src="app.js" integrity="sha384-VC9V94xnaC3OIcURbM/AecGgpsfp9ZLmdYc+id0Aj8uJaQ9yOlC5LXguywPvFbMd"></script>
+<script src="app.js" integrity="sha384-StMyjqRLicdb3E/IbKbhKFBNMnbuqXTyKAsunr86E7gNpV6Q1N3fQgldUmwW8s5Q"></script>
 </body>
 </html>
