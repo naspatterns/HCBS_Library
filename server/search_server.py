@@ -21,30 +21,52 @@ Responsibilities
 
 Run
 ===
-    python -m uvicorn server.search_server:app --host 127.0.0.1 --port 8000
+    HCBS_GOOGLE_CLIENT_ID=<client id> \\
+    python -m uvicorn server.search_server:app --host 127.0.0.1 --port 8765
 
-Once Cloudflare Tunnel is set up, only 127.0.0.1 binding is needed; Tunnel
-fronts the public hostname and Cloudflare Access enforces auth.
+Access control
+==============
+/api/search requires a Google sign-in: the frontend sends a Google ID token
+as `Authorization: Bearer <token>`, and the e-mail in it must be listed in
+server/allowed_emails.txt (one per line — keep it in step with the people the
+Drive library folder is shared with). The files themselves are never served
+from here; results link to Drive, which checks permissions on its own.
+
+Keep the bind address at 127.0.0.1 and put a tunnel in front of it. Requests
+arriving through the tunnel look local, so the bind address is NOT a security
+boundary — the token check is. `HCBS_AUTH=off` disables the check and must
+only be used for development with no tunnel running.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 # --- Configuration ----------------------------------------------------------
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SEARCH_DB = REPO_ROOT / "data" / "search.sqlite"
+
+# Auth: "google" (default) or "off" (local development only).
+AUTH_MODE = os.environ.get("HCBS_AUTH", "google").strip().lower()
+# OAuth 2.0 Web client ID from Google Cloud Console (public, not a secret).
+GOOGLE_CLIENT_ID = os.environ.get("HCBS_GOOGLE_CLIENT_ID", "").strip()
+ALLOWED_EMAILS_FILE = Path(
+    os.environ.get("HCBS_ALLOWED_EMAILS", REPO_ROOT / "server" / "allowed_emails.txt")
+)
 
 # Field weights — applied on top of FTS5 BM25 score
 FIELD_WEIGHTS = {
@@ -391,12 +413,97 @@ def to_hit_payload(row: dict) -> dict:
     }
 
 
+# --- Authentication ---------------------------------------------------------
+_allowed_cache: tuple[float, frozenset] = (-1.0, frozenset())
+_token_cache: dict[str, tuple[str, float]] = {}   # sha256(token) → (email, exp)
+_token_lock = threading.Lock()
+TOKEN_CACHE_MAX = 512
+
+
+def load_allowed_emails() -> frozenset:
+    """Allow-list, re-read whenever the file changes (no restart needed)."""
+    global _allowed_cache
+    try:
+        mtime = ALLOWED_EMAILS_FILE.stat().st_mtime
+    except OSError:
+        return frozenset()
+    if mtime != _allowed_cache[0]:
+        emails = set()
+        for line in ALLOWED_EMAILS_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip().lower()
+            if line:
+                emails.add(line)
+        _allowed_cache = (mtime, frozenset(emails))
+    return _allowed_cache[1]
+
+
+def verify_google_token(token: str) -> dict:
+    """Validate a Google ID token (signature, audience, issuer, expiry) and
+    return its claims. Raises ValueError if it is not valid."""
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token
+    return id_token.verify_oauth2_token(
+        token, google_requests.Request(), GOOGLE_CLIENT_ID)
+
+
+def email_from_token(token: str) -> str:
+    """Verified, lower-cased e-mail for a token. Raises ValueError if invalid.
+
+    Verification fetches Google's signing keys over the network, so the
+    result is cached until the token expires.
+    """
+    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = time.time()
+    with _token_lock:
+        hit = _token_cache.get(key)
+        if hit and hit[1] > now:
+            return hit[0]
+    claims = verify_google_token(token)
+    email = str(claims.get("email") or "").strip().lower()
+    if not email or claims.get("email_verified") is not True:
+        raise ValueError("token has no verified e-mail")
+    exp = float(claims.get("exp") or 0)
+    with _token_lock:
+        if len(_token_cache) >= TOKEN_CACHE_MAX:
+            for k in [k for k, v in _token_cache.items() if v[1] <= now]:
+                del _token_cache[k]
+            if len(_token_cache) >= TOKEN_CACHE_MAX:
+                _token_cache.clear()
+        _token_cache[key] = (email, exp)
+    return email
+
+
+def require_user(authorization: str | None = Header(None)) -> str:
+    """FastAPI dependency: the signed-in, allow-listed user's e-mail."""
+    if AUTH_MODE == "off":
+        return "local"
+    allowed = load_allowed_emails()
+    if not GOOGLE_CLIENT_ID or not allowed:
+        # Fail closed: a half-configured server must not serve results.
+        raise HTTPException(503, "authentication is not configured on the server")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "sign-in required",
+                            headers={"WWW-Authenticate": "Bearer"})
+    try:
+        email = email_from_token(authorization[7:].strip())
+    except Exception:
+        raise HTTPException(401, "invalid or expired sign-in",
+                            headers={"WWW-Authenticate": "Bearer"})
+    if email not in allowed:
+        raise HTTPException(403, "this account does not have access to the library")
+    return email
+
+
 # --- FastAPI app ------------------------------------------------------------
 app = FastAPI(
     title="HCBS Library Search",
     description="Full-text search across the OCR'd PDF corpus.",
     version="0.2.0-dev",
 )
+
+if AUTH_MODE == "off":
+    logger.warning("HCBS_AUTH=off — /api/search is open to anyone who can reach "
+                   "this server. Do not run a tunnel in this mode.")
 
 app.add_middleware(
     CORSMiddleware,
@@ -410,9 +517,19 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health() -> dict:
-    """Liveness probe. Reports basic index stats so monitoring can detect drift."""
-    if not SEARCH_DB.exists():
-        return {"ok": False, "error": "search.sqlite missing"}
+    """Public liveness probe. Also tells the frontend how to sign in; index
+    statistics are behind /api/stats."""
+    auth = "off" if AUTH_MODE == "off" else "google"
+    return {
+        "ok": SEARCH_DB.exists(),
+        "auth": auth,
+        "client_id": GOOGLE_CLIENT_ID if auth == "google" else None,
+    }
+
+
+@app.get("/api/stats")
+def stats(user: str = Depends(require_user)) -> dict:
+    """Index statistics, so monitoring can detect drift."""
     con = get_conn()
     n_docs = con.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
     n_body = con.execute("SELECT COUNT(*) FROM docs WHERE body_chars > 0").fetchone()[0]
@@ -433,6 +550,7 @@ def search(
     lang: str | None = Query(None, description="language code filter (en, ja, ko, …)"),
     year_from: int | None = Query(None, ge=1, le=3000),
     year_to: int | None = Query(None, ge=1, le=3000),
+    user: str = Depends(require_user),
 ) -> dict:
     """Main search endpoint."""
     t0 = time.perf_counter()

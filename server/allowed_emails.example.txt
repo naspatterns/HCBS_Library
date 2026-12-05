@@ -1,0 +1,7 @@
+# 본문 검색을 쓸 수 있는 Google 계정 (한 줄에 하나, # 뒤는 주석).
+# Google Drive 도서관 폴더를 공유한 사람과 같게 유지한다.
+# 이 파일을 server/allowed_emails.txt 로 복사해서 쓴다 (git에 올라가지 않음).
+# 저장하면 서버 재시작 없이 바로 반영된다.
+
+# you@example.com
+# colleague@example.com

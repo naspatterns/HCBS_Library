@@ -11,20 +11,177 @@ const DB_URL = "../data/catalog.sqlite";
 const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
-// The body-search backend (server/search_server.py) runs on the user's Mac.
-// Default points at the local dev server; once Cloudflare Tunnel is wired up
-// (Step 3), this can be overridden via localStorage["hcbs-search-api"]
-// or the ?api=<url> URL parameter.
+// The body-search backend (server/search_server.py) runs on the admin's Mac
+// behind a tunnel; its public address is set in web/config.js.
+//
+// For development the address can be overridden with ?api=<url> or
+// localStorage["hcbs-search-api"], but only to a local server: the page sends
+// the user's Google sign-in token to this address, so a crafted link must
+// not be able to redirect it to someone else's server.
 
-const SEARCH_API_DEFAULT = "http://127.0.0.1:8765";
+const SEARCH_API_LOCAL = "http://127.0.0.1:8765";
+const LOCAL_API_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 function getSearchApiUrl() {
-  var params = new URLSearchParams(window.location.search);
-  var fromUrl = params.get("api");
-  if (fromUrl) return fromUrl.replace(/\/+$/, "");
-  var fromStorage = localStorage.getItem("hcbs-search-api");
-  if (fromStorage) return fromStorage.replace(/\/+$/, "");
-  return SEARCH_API_DEFAULT;
+  var override = new URLSearchParams(window.location.search).get("api");
+  if (!override) {
+    try { override = localStorage.getItem("hcbs-search-api"); } catch (e) { override = null; }
+  }
+  if (override) {
+    override = override.replace(/\/+$/, "");
+    if (LOCAL_API_RE.test(override)) return override;
+    console.warn("Ignoring non-local search API override:", override);
+  }
+  var configured = (window.HCBS_CONFIG && window.HCBS_CONFIG.searchApi) || "";
+  return configured.replace(/\/+$/, "") || SEARCH_API_LOCAL;
+}
+
+// ---- Google sign-in for body search ----
+// Body search is limited to people the Drive library folder is shared with.
+// The server tells us (via /api/health) whether sign-in is required and
+// which Google client ID to use; we then send the ID token with each search.
+
+const GSI_SRC = "https://accounts.google.com/gsi/client";
+let apiInfo = null;      // /api/health response, fetched once
+let idToken = null;      // kept in memory only
+let idTokenExp = 0;      // epoch seconds
+let userEmail = "";
+let gsiReady = null;     // Promise, resolves once the Google script is initialised
+
+function parseJwtPayload(token) {
+  try {
+    var b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    var bytes = Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) {
+    return {};
+  }
+}
+
+function hasValidToken() {
+  return !!idToken && Date.now() / 1000 < idTokenExp - 30;
+}
+
+function clearToken() {
+  idToken = null;
+  idTokenExp = 0;
+}
+
+function onGoogleCredential(response) {
+  var claims = parseJwtPayload(response.credential || "");
+  idToken = response.credential || null;
+  idTokenExp = claims.exp || (Date.now() / 1000 + 3000);
+  userEmail = claims.email || "";
+  renderAuthBar();
+  loadBodyDocs();
+  if (mode === "body") {
+    if (qEl && qEl.value.trim()) runSearch(); else showWelcome();
+  }
+}
+
+function loadGsi(clientId) {
+  if (gsiReady) return gsiReady;
+  gsiReady = new Promise(function (resolve, reject) {
+    var s = document.createElement("script");
+    s.src = GSI_SRC;
+    s.async = true;
+    s.onload = function () {
+      try {
+        google.accounts.id.initialize({
+          client_id: clientId,
+          callback: onGoogleCredential,
+          auto_select: true,
+          cancel_on_tap_outside: false,
+        });
+        resolve();
+      } catch (e) { reject(e); }
+    };
+    s.onerror = function () { reject(new Error("Google 로그인 스크립트를 불러오지 못했습니다")); };
+    document.head.appendChild(s);
+  });
+  gsiReady.catch(function () { gsiReady = null; });
+  return gsiReady;
+}
+
+async function getApiInfo() {
+  if (apiInfo) return apiInfo;
+  var resp = await fetch(getSearchApiUrl() + "/api/health");
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  apiInfo = await resp.json();
+  return apiInfo;
+}
+
+// The published catalog carries no body text, so the number of full-text
+// searchable documents has to come from the search server.
+async function loadBodyDocs() {
+  try {
+    if (apiInfo && apiInfo.auth === "google" && !hasValidToken()) return;
+    var headers = hasValidToken() ? { "Authorization": "Bearer " + idToken } : {};
+    var resp = await fetch(getSearchApiUrl() + "/api/stats", { headers: headers });
+    if (resp.ok) bodyDocs = (await resp.json()).with_body || 0;
+  } catch (e) { /* cosmetic only */ }
+}
+
+function renderAuthBar() {
+  var bar = document.getElementById("auth-bar");
+  if (!bar) return;
+  bar.textContent = "";
+  if (mode !== "body" || !hasValidToken()) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  bar.appendChild(document.createTextNode(userEmail + " 계정으로 로그인됨 · "));
+  var out = document.createElement("a");
+  out.href = "#";
+  out.textContent = "로그아웃";
+  out.addEventListener("click", function (e) {
+    e.preventDefault();
+    signOut();
+  });
+  bar.appendChild(out);
+}
+
+function signOut() {
+  clearToken();
+  userEmail = "";
+  try { google.accounts.id.disableAutoSelect(); } catch (e) { /* script not loaded */ }
+  renderAuthBar();
+  if (mode === "body") showSignIn();
+}
+
+// Show the sign-in prompt in the status area. `denied` is the e-mail that the
+// server rejected (signed in, but not on the library's access list).
+async function showSignIn(denied) {
+  resultsEl.innerHTML = "";
+  statusEl.textContent = "";
+  var box = document.createElement("div");
+  box.className = "signin";
+  var p = document.createElement("p");
+  if (denied) {
+    p.className = "signin-denied";
+    p.textContent = denied + " 계정은 도서관 열람 권한이 없습니다. "
+      + "Google Drive 도서관 폴더를 공유받은 계정으로 로그인하거나, 관리자에게 공유를 요청해 주세요.";
+  } else {
+    p.textContent = "본문 검색은 Google Drive 도서관 폴더를 공유받은 분만 이용할 수 있습니다. "
+      + "공유받은 Google 계정으로 로그인해 주세요.";
+  }
+  box.appendChild(p);
+  var btn = document.createElement("div");
+  btn.id = "gsi-button";
+  box.appendChild(btn);
+  statusEl.appendChild(box);
+
+  try {
+    await loadGsi(apiInfo.client_id);
+    google.accounts.id.renderButton(btn, {
+      theme: "outline", size: "large", text: "signin_with", locale: "ko",
+    });
+    if (!denied) google.accounts.id.prompt();
+  } catch (e) {
+    console.error("Google sign-in init failed:", e);
+    btn.textContent = "Google 로그인을 불러오지 못했습니다. 광고 차단 기능을 끄고 새로고침해 주세요.";
+  }
 }
 
 // ---- Theme toggle (light / dark / auto) ----
@@ -225,9 +382,19 @@ function showWelcome() {
   }
   if (mode === "body") {
     setStatus(
-      "\uCD1D " + totalDocs.toLocaleString() + "\uAC74\uC758 \uC790\uB8CC \u00B7 OCR \uC644\uB8CC " + bodyDocs.toLocaleString() + "\uAC74 \u00B7 \uAC80\uC0C9\uC5B4\uB97C \uC785\uB825\uD558\uC138\uC694",
+      "\uCD1D " + totalDocs.toLocaleString() + "\uAC74\uC758 \uC790\uB8CC"
+        + (bodyDocs ? " \u00B7 \uBCF8\uBB38 \uAC80\uC0C9 \uAC00\uB2A5 " + bodyDocs.toLocaleString() + "\uAC74" : "")
+        + " \u00B7 \uAC80\uC0C9\uC5B4\uB97C \uC785\uB825\uD558\uC138\uC694",
       false
     );
+    // Ask for sign-in up front rather than after the first query.
+    getApiInfo().then(function (info) {
+      if (mode !== "body" || qEl.value.trim()) return;
+      if (info.auth === "google" && !hasValidToken()) { showSignIn(); return; }
+      if (!bodyDocs) loadBodyDocs().then(function () {
+        if (bodyDocs && mode === "body" && !qEl.value.trim()) showWelcome();
+      });
+    }).catch(function () { /* server unreachable: reported on search */ });
   } else {
     setStatus(
       "\uCD1D " + totalDocs.toLocaleString() + "\uAC74\uC758 \uC790\uB8CC \u00B7 \uAC80\uC0C9\uC5B4\uB97C \uC785\uB825\uD558\uC138\uC694",
@@ -504,13 +671,43 @@ async function runBodySearch() {
   // Cancel any in-flight request to avoid out-of-order results
   if (bodySearchAbort) bodySearchAbort.abort();
   bodySearchAbort = new AbortController();
+  var signal = bodySearchAbort.signal;
 
   setStatus("\uBCF8\uBB38 \uAC80\uC0C9 \uC911\u2026", true);
   resultsEl.innerHTML = "";
 
   var url = getSearchApiUrl() + "/api/search?q=" + encodeURIComponent(q) + "&limit=50";
   try {
-    var resp = await fetch(url, { signal: bodySearchAbort.signal });
+    var info = await getApiInfo();
+    if (signal.aborted) return;
+    var headers = {};
+    if (info.auth === "google") {
+      if (!hasValidToken()) {
+        clearToken();
+        renderAuthBar();
+        showSignIn();
+        return;
+      }
+      headers["Authorization"] = "Bearer " + idToken;
+    }
+    var resp = await fetch(url, { signal: signal, headers: headers });
+    if (resp.status === 401 && info.auth === "google") {
+      clearToken();
+      renderAuthBar();
+      showSignIn();
+      return;
+    }
+    if (resp.status === 403 && info.auth === "google") {
+      var deniedEmail = userEmail;
+      clearToken();
+      renderAuthBar();
+      showSignIn(deniedEmail || "\uC774");
+      return;
+    }
+    if (resp.status === 503) {
+      setStatus("\uBCF8\uBB38 \uAC80\uC0C9 \uC11C\uBC84\uC758 \uB85C\uADF8\uC778 \uC124\uC815\uC774 \uC544\uC9C1 \uB05D\uB098\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uAD00\uB9AC\uC790\uC5D0\uAC8C \uBB38\uC758\uD574 \uC8FC\uC138\uC694.", false);
+      return;
+    }
     if (!resp.ok) {
       var errText = await resp.text().catch(function () { return ""; });
       throw new Error("HTTP " + resp.status + (errText ? " \u2014 " + errText : ""));
@@ -741,6 +938,7 @@ async function init() {
       btn.setAttribute("aria-selected", "true");
       mode = btn.dataset.mode;
       qEl.placeholder = MODE_PLACEHOLDER[mode];
+      renderAuthBar();
       if (qEl.value.trim()) {
         runSearch();
       } else {

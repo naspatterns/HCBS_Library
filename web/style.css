@@ -170,6 +170,22 @@ main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
 }
 .mode-tab.disabled:hover { color: var(--color-text-faint); }
 
+/* ---- Google sign-in (body search) ---- */
+
+.auth-bar {
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
+  text-align: right;
+}
+.auth-bar a { color: var(--color-primary); }
+.signin {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.8rem;
+}
+.signin p { margin: 0; max-width: 40rem; }
+.signin-denied { color: var(--color-text); font-weight: 500; }
+#gsi-button { min-height: 44px; color-scheme: light; }
+
 /* ---- Search Bar ---- */
 
 .search-bar { display: flex; gap: 0.5rem; }

@@ -5,3 +5,12 @@ tqdm==4.67.3
 
 # System dependency — requires Tesseract + Ghostscript installed separately:
 # ocrmypdf>=16.0
+
+# 본문 검색 서버 (server/search_server.py)
+fastapi>=0.110
+uvicorn[standard]>=0.27
+eval_type_backport; python_version < "3.10"
+google-auth>=2.20      # Google 로그인 토큰 검증
+requests>=2.31         # google-auth의 전송 계층
+
+# 테스트: pip install pytest httpx && python -m pytest tests

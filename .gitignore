@@ -44,3 +44,6 @@ data/search.sqlite
 
 # 배포 전 임시
 /tmp/
+
+# 검색 서버 로그
+data/search_server.log

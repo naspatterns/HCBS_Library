@@ -4,6 +4,8 @@
 > 대상: OCR 완료 후 도입할 본문 전체 검색 시스템  
 > v0.1 (현재): 메타데이터 기반 검색만 (제목/파일명/저자)  
 > v0.2 (이 문서): 본문 전체 검색 + 다국어 + 무료 호스팅
+>
+> **2026-12 변경**: 인증을 Cloudflare Access에서 **Google 로그인 + 허용 계정 목록**으로 바꿨다 (ADR-006). 아래 §3 그림과 §6.2의 Cloudflare Access 부분은 원안 기록이며, 현재 설정 절차는 [deploy/README.md](deploy/README.md)를 따른다. 터널은 인증과 별개로 여전히 필요하다.
 
 ---
 
@@ -366,20 +368,21 @@ uvicorn server.search_server:app --host 127.0.0.1 --port 8765
 
 **의존성 추가**: fastapi, uvicorn[standard], eval_type_backport (Python 3.9 호환)
 
-### Step 3: 인프라 (1일)
-- [ ] Cloudflare Tunnel 셋업
-- [ ] Cloudflare Access 설정 (이메일 화이트리스트)
-- [ ] launchd 자동 시작 등록
-- [ ] 절전 방지 설정
+### Step 3: 인프라 — 코드 준비 완료, Mac 설정 대기 (2026-12)
+- [x] 서버 인증: Google ID 토큰 검증 + `server/allowed_emails.txt` (`/api/search`, `/api/stats`)
+- [x] launchd 템플릿 (`deploy/com.hcbs.search.plist`), 설정 안내 (`deploy/README.md`)
+- [ ] Google OAuth 클라이언트 ID 발급, 허용 계정 목록 작성
+- [ ] 터널 연결 (Tailscale Funnel 또는 Cloudflare Tunnel) → `web/config.js`에 주소 기입
+- [ ] launchd 등록, 절전 방지 설정
 - [ ] 헬스체크 + 알람 (실패 시 이메일)
 
-### Step 4: 프론트엔드 (2~3일)
-- [ ] 검색 모드 토글 UI
-- [ ] API 호출 로직 (`web/app.js` 확장)
-- [ ] 결과 카드 + 스니펫 표시
-- [ ] 하이라이트 (mark 태그)
-- [ ] 필터 패널 (폴더/연도/언어)
-- [ ] 페이지네이션 / 무한 스크롤
+### Step 4: 프론트엔드 ✅ **완료 (2026-05-16, 로그인은 2026-12)**
+- [x] 검색 모드 토글 UI
+- [x] API 호출 로직 (`web/app.js`)
+- [x] 결과 카드 + 스니펫 표시, 하이라이트 (mark 태그)
+- [x] Google 로그인 버튼, 권한 없는 계정 안내, 로그아웃
+- [ ] 필터 패널 (연도/언어) — 본문 검색에는 아직 없음 (검색 문법 `year:`/`lang:`/`folder:`로 대체)
+- [ ] 페이지네이션 / 무한 스크롤 (현재 상위 50건)
 
 ### Step 5: 테스트 + 출시 (1~2일)
 - [ ] 4개 언어 테스트 (각 10개 쿼리)
@@ -425,6 +428,7 @@ uvicorn server.search_server:app --host 127.0.0.1 --port 8765
 - **ADR-003**: 듀얼 인덱스(unicode61 + trigram) 채택 (이유: 4개 언어 모두 1급 지원 필요)
 - **ADR-004**: 인증은 Cloudflare Access 위임 (이유: 자체 인증 코드 작성 회피, 무료 50명까지)
 - **ADR-005**: 본문 전체 노출 금지, 스니펫만 (이유: 저작권 + 단순 보안)
+- **ADR-006** (2026-12, ADR-004 대체): 인증은 Google 로그인 + 허용 계정 목록. 접근 기준을 "Drive 도서관 폴더를 공유받은 사람"으로 맞추기 위함이다. 자료 자체는 Drive 링크로만 열리므로 Drive가 권한을 직접 검사하고, 서버는 스니펫 검색만 지킨다. Drive 권한을 실시간으로 조회하는 방식은 Google 앱 심사가 필요한 범위를 요구해서 채택하지 않았고, 대신 허용 목록을 Drive 공유 대상과 수동으로 맞춘다. 자기 도메인이 없어도 된다.
 
 ---
 

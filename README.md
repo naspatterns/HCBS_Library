@@ -7,8 +7,8 @@ Google Drive에 보관된 PDF 자료(현재 1TB+ 규모)를 다운로드 없이 
 ## 핵심 원칙
 
 1. **파일은 절대 복제하지 않는다.** 인덱서는 Drive for Desktop의 스트리밍 마운트를 그대로 읽어 메타데이터와 본문 텍스트만 추출한다. 1TB가 GitHub에 올라가는 일은 없다.
-2. **검색 결과는 Drive 링크로 연결된다.** 각 결과 카드의 [Drive에서 열기]/[다운로드] 버튼은 `https://drive.google.com/file/d/{ID}/view` 형식의 정상 Drive URL이다. 권한 관리는 Drive에 위임 — 폴더 공유 권한이 있는 사람만 열 수 있다.
-3. **정적 사이트만 사용한다.** 서버나 DB 운영비가 없다. 검색은 브라우저에서 sql.js로 SQLite를 직접 쿼리한다.
+2. **검색 결과는 Drive 링크로 연결된다.** 각 결과 카드의 [Drive에서 열기] 버튼은 `https://drive.google.com/file/d/{ID}/view` 형식의 정상 Drive URL이다. 권한 관리는 Drive에 위임 — 폴더 공유 권한이 있는 사람만 열 수 있다.
+3. **검색은 두 가지다.** 메타데이터 검색(제목·저자·폴더)은 정적 사이트에서 sql.js로 `catalog.sqlite`를 직접 쿼리하며 로그인이 필요 없다. 본문 검색은 관리자 Mac의 검색 서버(`server/search_server.py`, SQLite FTS5)가 처리하고, **Drive 도서관 폴더를 공유받은 Google 계정으로 로그인한 사람만** 쓸 수 있다 → [deploy/README.md](deploy/README.md), 설계는 [SEARCH_DESIGN.md](SEARCH_DESIGN.md).
 4. **증분 인덱싱.** 관리자가 명령 한 번으로 변경된 파일만 재처리한다.
 
 ## 디렉토리 구조
@@ -16,28 +16,27 @@ Google Drive에 보관된 PDF 자료(현재 1TB+ 규모)를 다운로드 없이 
 ```
 HCBS_Library/
 ├── indexer/
-│   ├── build_index.py     # 인덱서 (PDF 텍스트/메타 추출, 증분 빌드)
-│   ├── config.yaml        # 인덱싱 대상 폴더 화이트리스트
+│   ├── build_index.py     # 카탈로그 색인 (증분, 이동 감지, --dry-run)
+│   ├── build_search.py    # 본문 검색 인덱스 (FTS5)
+│   ├── ocr_agent.py       # OCR 에이전트 → data/ocr_text 사이드카
+│   ├── quality_*.py, postproc_clean.py, reocr_agent.py   # OCR 품질 채점·수리·재OCR
+│   ├── config.yaml        # 로컬 설정 (git 제외; config.example.yaml 참고)
 │   └── requirements.txt
+├── server/search_server.py   # 본문 검색 API (Google 로그인 필요)
+├── tools/doctor.py        # 재색인 전 점검 (읽기 전용)
+├── deploy/                # 외부 접속 설정 안내, launchd 템플릿
+├── tests/                 # python -m pytest tests
 ├── data/
-│   └── catalog.sqlite     # 빌드 산출물 (커밋되어 GitHub Pages로 배포됨)
-├── web/                   # GitHub Pages 루트
-│   ├── index.html
-│   ├── app.js
-│   ├── style.css
-│   └── lib/sql-wasm.{js,wasm}
+│   └── catalog.sqlite     # 빌드 산출물 (커밋되어 GitHub Pages로 배포됨, 본문 제외)
+├── web/                   # 화면 (index.html, app.js, config.js, style.css, lib/)
 └── README.md
 ```
 
 ## 인덱싱 대상 폴더 (`indexer/config.yaml`)
 
-기본적으로 다음 세 폴더를 인덱싱한다 (Drive for Desktop의 `내 드라이브` 기준):
+`drive_root`(Drive for Desktop의 `내 드라이브`) 아래에서 `include_folders`에 적은 폴더만 색인한다. 폴더를 추가하거나 Drive에서 이름·위치를 바꿨으면 이 목록을 고친다. 현재 구성과 폴더별 건수는 `python tools/doctor.py`로 본다.
 
-- `九大 Śiva ONLINE`
-- `_Library/_東京大学DB`
-- `_Library/[DB] 인도고전철학연구회`
-
-폴더를 추가하려면 `indexer/config.yaml`의 `include_folders` 리스트를 편집한다.
+문서는 **Drive 파일 ID**로 식별하므로, Drive 안에서 옮기거나 이름을 바꾼 파일은 OCR 결과를 그대로 유지한 채 경로만 갱신된다. 지우고 다시 올린 파일은 ID가 바뀌어 새 문서로 잡히고 OCR을 다시 해야 한다.
 
 ## 관리자 사용법
 
@@ -54,48 +53,48 @@ pip install -r indexer/requirements.txt
 
 ```bash
 source .venv/bin/activate
-python indexer/build_index.py            # 증분 인덱싱 (변경분만)
-python indexer/build_index.py --full     # 강제 전체 재인덱싱
-python indexer/build_index.py --limit 20 -v  # 디버그용 (20개만)
+python tools/doctor.py                        # 1. 점검 (읽기 전용)
+python indexer/build_index.py --dry-run       # 2. 무엇이 바뀌는지 미리 보기
+python indexer/build_index.py --no-body       # 3. 카탈로그 갱신 (배포용: 본문 제외)
+python indexer/build_search.py                # 4. 본문 검색 인덱스 갱신
 ```
+
+2번은 아무것도 바꾸지 않고 요약과 `data/reindex_plan.tsv`(moved / new / missing 목록)를 남긴다. `missing`이 예상보다 많으면 `include_folders`가 틀렸거나 파일이 재업로드된 것이므로 3번으로 넘어가지 않는다.
+
+안전장치 (3·4번 공통):
+
+- `drive_root`나 include 폴더가 없으면 시작하지 않는다 (Drive 미마운트, 폴더 이름 변경). 의도한 경우 `--allow-missing`.
+- 한 번에 5%(최소 50건) 넘게 사라지면 삭제 처리를 하지 않고 멈춘다. 의도한 경우 `--allow-mass-delete`.
+
+그 밖의 옵션: `--full`(전부 다시 읽기), `--limit 20 -v`(디버그), `build_search.py --rebuild`(인덱스를 처음부터), `--status`, `--query "…"`.
 
 빌드 결과 요약이 JSON으로 출력된다:
 
-```json
-{
-  "duration_sec": 540.97,
-  "new": 10,
-  "updated": 0,
-  "skipped": 0,
-  "errors": 0,
-  "too_large": 2,
-  "deleted": 0
-}
-```
-
 - `new`: 신규 파일
-- `updated`: 수정된 파일 (mtime/size 변화)
+- `moved`: 경로가 바뀐 파일 (Drive ID는 그대로)
+- `updated`: 내용을 다시 읽은 파일 (mtime/size 변화, 새 OCR 결과)
 - `skipped`: 변경 없어서 건너뛴 파일
-- `too_large`: `max_extract_mb`를 초과해 본문 추출은 안 됐지만 카탈로그엔 등록된 파일
 - `deleted`: Drive에서 사라진 파일 (soft-delete 처리)
 
 ### 변경사항 게시 (GitHub Pages 배포)
 
 ```bash
-git add data/catalog.sqlite
+# web/app.js 의 DB_VERSION 을 오늘 날짜로 바꾸고 (브라우저 캐시 갱신),
+# app.js 가 바뀌었으니 web/index.html 의 integrity 해시도 갱신:
+#   openssl dgst -sha384 -binary web/app.js | openssl base64 -A
+git add data/catalog.sqlite web/app.js web/index.html
 git commit -m "reindex: $(date +%Y-%m-%d)"
 git push
 ```
 
-GitHub Pages가 자동으로 새 catalog를 배포한다.
+GitHub Pages가 자동으로 새 catalog를 배포한다. 해시가 맞는지는 `python -m pytest tests/test_web.py`로 확인할 수 있다.
 
 ## 사용자 사용법
 
 1. GitHub Pages URL에 접속한다.
-2. 검색창에 키워드(제목/저자/본문/파일명, 한국어/영문/산스크리트 모두 지원).
-3. 폴더, 년도로 필터링.
-4. [Drive에서 열기]를 누르면 본인 Google 계정으로 Drive 뷰어가 열린다 (해당 폴더에 공유 권한이 있어야 함).
-5. [다운로드]를 누르면 Drive가 직접 파일을 보낸다.
+2. **메타데이터 검색** 탭: 제목/저자/파일명으로 검색, 폴더로 필터링 (로그인 불필요).
+3. **본문 검색** 탭: Drive 도서관 폴더를 공유받은 Google 계정으로 로그인하면 OCR 본문 전체를 검색한다 (한국어/일본어/영문/산스크리트).
+4. [Drive에서 열기]를 누르면 본인 Google 계정으로 Drive 뷰어가 열리고 거기서 내려받을 수 있다 (해당 폴더에 공유 권한이 있어야 함).
 
 ## 배포 (GitHub Pages)
 
@@ -113,7 +112,7 @@ GitHub Pages가 자동으로 새 catalog를 배포한다.
 
 스캔본 PDF의 본문 검색을 위해, 백그라운드에서 OCR을 수행하고 그 결과를 카탈로그에 합치는 별도 에이전트가 있다 (`indexer/ocr_agent.py`). 한 번 OCR된 파일은 다시 처리하지 않으므로 며칠~몇 주 동안 자유롭게 멈췄다 다시 시작해도 된다.
 
-> **📊 1차 패스 완료 (2026-05-16)**: 25,941개 PDF 중 **16,726건 (64.5%)** 본문 추출 완료, 총 **23억 자** 인덱싱. 상세 보고서: [data/OCR_PASS1_REPORT.md](data/OCR_PASS1_REPORT.md), 요약: [data/OCR_PASS1_SUMMARY.json](data/OCR_PASS1_SUMMARY.json).
+> **📊 1차 패스 완료 (2026-05-16)**: 25,941개 PDF 중 **16,726건 (64.5%)** 본문 추출 완료, 총 **23억 자** 인덱싱. 이후 품질 고도화(2026-10-30)로 21,519건에 본문이 반영됐다. 보고서는 관리자 Mac의 `data/` 아래에 있다(git 제외).
 
 ### 새 옵션 (1차 패스에서 도입)
 
@@ -168,7 +167,8 @@ python indexer/ocr_agent.py --rebuild-tsv
 OCR 에이전트가 sidecar를 새로 만들면, 다음 번 `build_index.py` 실행 시 자동으로 합쳐진다. 카탈로그에 본문이 없는 행이라도 sidecar가 생기면 강제로 다시 읽어 들인다 (`--full` 불필요).
 
 ```bash
-python indexer/build_index.py        # sidecar 새로 생긴 만큼만 catalog 갱신
+python indexer/build_index.py --no-body   # sidecar 새로 생긴 만큼만 catalog 갱신
+python indexer/build_search.py            # 본문 검색 인덱스에 추가
 git add data/catalog.sqlite && git commit -m "reindex" && git push
 ```
 
@@ -184,4 +184,5 @@ git add data/catalog.sqlite && git commit -m "reindex" && git push
 - **`max_extract_mb` 초과 파일**: 본문 검색 안 됨. 카탈로그·다운로드는 정상. (OCR 에이전트가 처리하면 sidecar 통해 본문 들어옴.)
 - **`catalog.sqlite` 크기**: 자료가 늘면 수십~수백 MB가 될 수 있다. 100MB 넘으면 Git LFS 또는 GitHub Releases에 별도 업로드하고 fetch URL을 바꾸는 것을 권장.
 - **태그/주석 UI**: 현재는 읽기 전용. 사용자 태그가 필요하면 PR 기반(JSON 패치 다운로드 → repo PR) 또는 GitHub Discussions 연동으로 확장 가능.
-- **검색 알고리즘**: 현재는 SQLite LIKE (Unicode 안전, ~수천 건 규모까지 충분히 빠름). 더 정교한 랭킹/스니펫이 필요하면 사전 빌드된 trigram 인덱스를 추가하는 방향이 있다.
+- **본문 검색 가용성**: 검색 서버가 관리자 Mac에서 돌므로 Mac이 꺼지거나 잠들면 본문 검색만 멈춘다 (메타데이터 검색은 계속 된다).
+- **허용 계정 목록**: `server/allowed_emails.txt`는 Drive 공유 설정을 자동으로 따라가지 않는다. 공유를 바꾸면 같이 고친다.
