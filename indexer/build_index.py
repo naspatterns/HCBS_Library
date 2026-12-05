@@ -203,7 +203,8 @@ CREATE TABLE IF NOT EXISTS documents (
     search_path TEXT,                -- folded folder path, for search
     search_extra TEXT,               -- alternate spellings: loose romanisation, hanja readings
     verified    INTEGER DEFAULT 0,   -- 1: name_* come from data/authority/overrides.tsv
-    note        TEXT                 -- curator's note from overrides.tsv
+    note        TEXT,                -- curator's note from overrides.tsv
+    topics      TEXT                 -- "grp:count,…": alias groups the body mentions often (data/doc_topics.tsv)
 );
 
 -- data/authority/aliases.tsv: the spellings of one person/text/school share a
@@ -253,7 +254,8 @@ def open_db(db_path: Path) -> sqlite3.Connection:
                        ("name_author", "TEXT"), ("name_year", "INTEGER"),
                        ("name_title", "TEXT"), ("search_path", "TEXT"),
                        ("search_extra", "TEXT"),
-                       ("verified", "INTEGER DEFAULT 0"), ("note", "TEXT")]:
+                       ("verified", "INTEGER DEFAULT 0"), ("note", "TEXT"),
+                       ("topics", "TEXT")]:
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {ctype}")
     conn.commit()
@@ -564,7 +566,8 @@ def refresh_derived(conn: sqlite3.Connection,
     insert/move paths.
 
     Also merges the hand-kept files in data/authority/: overrides.tsv
-    (verified title/author/year for a document) and aliases.tsv."""
+    (verified title/author/year for a document) and aliases.tsv, and the
+    body topic tags in data/doc_topics.tsv (written by build_topics.py)."""
     authority_dir = authority_dir or AUTHORITY_DIR
     overrides = search_keys.load_overrides(authority_dir / "overrides.tsv")
     aliases = search_keys.load_aliases(authority_dir / "aliases.tsv")
@@ -618,6 +621,35 @@ def refresh_derived(conn: sqlite3.Connection,
     conn.executemany(
         "INSERT INTO aliases (grp, kind, form, shown) VALUES (?, ?, ?, ?)", alias_rows)
 
+    # Body topic tags: stored by alias group number so the browser compares
+    # small integers instead of scanning text. Tags whose alias line is gone
+    # are dropped; the file names lines by their first spelling.
+    grp_of = {forms[0]: grp for grp, (_k, forms) in enumerate(aliases, 1)}
+    by_doc: dict[str, list[str]] = {}
+    stale = 0
+    try:
+        with open(authority_dir.parent / "doc_topics.tsv", encoding="utf-8") as f:
+            for line in f:
+                cols = unicodedata.normalize("NFC", line.rstrip("\n")).split("\t")
+                if len(cols) < 3 or cols[0] == "drive_id":
+                    continue
+                grp = grp_of.get(cols[1])
+                if grp is None or not cols[2].isdigit():
+                    stale += 1
+                    continue
+                by_doc.setdefault(cols[0], []).append(f"{grp}:{cols[2]}")
+    except OSError:
+        pass
+    conn.execute("UPDATE documents SET topics = NULL WHERE topics IS NOT NULL")
+    live = {r[0] for r in rows}
+    conn.executemany(
+        "UPDATE documents SET topics = ? WHERE id = ?",
+        [(",".join(v), d) for d, v in by_doc.items() if d in live])
+    tagged = sum(1 for d in by_doc if d in live)
+    if stale:
+        print(f"[warn] doc_topics.tsv: 별칭 사전에 없는 주제 {stale}줄 "
+              "(build_topics.py --select-only 로 다시 만들 것)", file=sys.stderr)
+
     table = search_keys._hanja_table()
     conn.execute("DELETE FROM hanja_readings")
     conn.executemany(
@@ -625,7 +657,8 @@ def refresh_derived(conn: sqlite3.Connection,
         [(ch, table[ch]) for ch in sorted(chars) if ch in table])
     conn.commit()
     return {"documents": len(rows), "overrides": len(used),
-            "alias_groups": len(aliases), "alias_forms": len(alias_rows)}
+            "alias_groups": len(aliases), "alias_forms": len(alias_rows),
+            "topic_docs": tagged}
 
 
 # ---- Main loop --------------------------------------------------------------

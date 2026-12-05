@@ -49,6 +49,7 @@ data/search.sqlite
 data/search_server.log
 data/findability_report.tsv
 data/alias_report.tsv
+data/doc_topic_counts.tsv
 
 # 로컬 운영 흔적: 로그, 재색인 전 카탈로그 백업, 빌드된 OCR 도구
 data/*.log

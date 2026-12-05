@@ -37,7 +37,7 @@ const SQL = await initSqlJs({ locateFile: (f) => path.join(root, "web/lib", f) }
 const file = readFileSync(dbPath);
 
 const run = new Function("SQL", "file", "QUERIES", `
-  let docs = [], hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [];
+  let docs = [], hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [], lastTopic = new Map(), lastNamed = null;
   let db = new SQL.Database(file);
   ${consts.join("\n")}
   ${fns.join("\n")}

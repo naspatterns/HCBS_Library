@@ -593,6 +593,8 @@ footer {
 .btn-more:hover { background: var(--color-card-hover); border-color: var(--color-input-border); }
 .status a { color: inherit; font-weight: 600; }
 
+.card-topic { margin-top: 0.3rem; font-size: 0.82rem; color: var(--color-text-light); }
+
 /* ----- Alias note, verified metadata ----- */
 .alias-note {
   margin: -0.2rem 0 0.8rem;

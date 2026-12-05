@@ -306,7 +306,7 @@ def test_alias_report_tool(drive, tmp_path, capsys):
 
 # ---- alias search in the browser --------------------------------------------
 
-def _alias_search(queries, alias_rows, names, readings):
+def _alias_search(queries, alias_rows, names, readings, topics=None):
     """Run searchDocs from app.js in node over documents named `names`."""
     node = shutil.which("node")
     if not node:
@@ -319,7 +319,8 @@ def _alias_search(queries, alias_rows, names, readings):
         "aliasLookup", "termForms", "parseQuery", "hasAny", "inDoc", "searchDocs")]
     src = "\n".join(re.search(p, js, re.S | re.M).group(0) for p in pats)
     script = """
-let hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [], docs = [], db;
+let hanjaReading = {}, aliasGroups = {}, aliasKeys = {}, lastAliased = [], docs = [], db,
+    lastTopic = new Map(), lastNamed = null;
 """ + src + """
 const a = JSON.parse(process.argv[1]);
 hanjaReading = a.readings;
@@ -327,15 +328,19 @@ db = { exec: () => [{ values: a.aliases }] };
 loadAliases();
 docs = a.names.map(n => { const d = { name: n, kName: foldText(n), kPath: "", kAuthor: "",
   kRest: looseLatin(foldText(n)) + " " + readHanja(foldText(n)),
-  folder: "", kind: "pdf", shownYear: null }; d.group = [d]; return d; });
+  folder: "", kind: "pdf", shownYear: null, topics: (a.topics || {})[n] || null };
+  d.group = [d]; return d; });
 console.log(JSON.stringify(a.queries.map(q => {
-  const off = q.startsWith("!");
-  const hits = searchDocs(off ? q.slice(1) : q, "", "", false, off).map(d => d.name);
-  return [hits, lastAliased.map(x => x.forms)];
+  const off = q.startsWith("!"), bare = q.startsWith("~");
+  const hits = searchDocs(off || bare ? q.slice(1) : q, "", "", false, off, bare);
+  const out = [hits.map(d => d.name), lastAliased.map(x => x.forms)];
+  if (a.topics) out.push(hits.filter(d => lastTopic.has(d)).map(d => lastTopic.get(d)));
+  return out;
 })));"""
     out = subprocess.run(
         [node, "-e", script, json.dumps({
-            "queries": queries, "aliases": alias_rows, "names": names, "readings": readings})],
+            "queries": queries, "aliases": alias_rows, "names": names, "readings": readings,
+            "topics": topics})],
         capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
 
@@ -499,3 +504,89 @@ def test_perf_check_runs(drive):
                          capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "문서 2건" in out.stdout and "예산 안" in out.stdout
+
+
+# ---- 본문 기반 주제 태그 -------------------------------------------------------
+
+def _topic_groups():
+    import build_topics
+    return build_topics, build_topics.compile_groups([
+        ("인물", ["Nāgārjuna", "龍樹", "竜樹", "klu sgrub"]),
+        ("문헌", ["Mūlamadhyamakakārikā", "MMK", "中論", "中論頌"]),
+        ("인물", ["Śaṅkara", "샹카라"]),
+        ("학파·개념", ["Yoga", "瑜伽"])])
+
+
+def test_topic_counts_follow_the_alias_spellings():
+    bt, groups = _topic_groups()
+    body = ("Nāgārjuna says. Nagarjuna's view; NAGARJUNA.  nagarjunas is another word.\n"
+            "龍 樹 の 中論頌 と 中論 、中論。klu  sgrub again, Shankara and Sankara and Śaṅkara. "
+            "MMK 24.18 mmk yoga")
+    got = bt.count_topics(body, groups)
+    assert got[0] == 5        # 3 × nagarjuna + 龍樹 (OCR 띄어쓰기 무시) + klu sgrub
+    assert got[1] == 3        # 中論 세 번 (中論頌 안의 것을 두 번 세지 않는다); MMK 는 약어라 안 센다
+    assert got[2] == 3        # 느슨한 로마자: shankara = sankara = śaṅkara
+    assert 3 not in got       # yoga 한 번은 FLOOR 미만
+    # 사전에 없는 한글 독음(용수 = 用水)은 본문에서 세지 않는다.
+    assert bt.count_topics("용수 용수 용수 용수", groups) == {}
+
+
+def test_topic_thresholds():
+    bt, groups = _topic_groups()
+    rows = [("many", 300, {0: 25, 3: 25}),       # 20회 이상; 학파·개념은 문턱 3배
+            ("short", 10, {0: 6, 1: 5}),         # 쪽당 0.3회 이상이고 6회 이상
+            ("long", 400, {0: 12}),              # 긴 책에서 12회는 지나가는 언급
+            ("school", 300, {3: 60})]
+    topics, broad = bt.select_topics(rows, groups, 100)
+    assert topics == [("many", "Nāgārjuna", 25), ("short", "Nāgārjuna", 6), ("school", "Yoga", 60)]
+    assert not broad
+    # 전체의 1/4 넘게 붙는 줄은 가려내는 힘이 없으므로 뺀다.
+    assert bt.select_topics(rows, groups, 4)[0] == [("school", "Yoga", 60)]
+
+
+def test_topics_reach_the_catalog_by_group_number(drive, tmp_path):
+    import sqlite3
+
+    import build_index
+    drive.add("Lib/DB/Emptiness_1990.pdf")
+    drive.add("Lib/DB/Other_1991.pdf")
+    _with_extensions(drive, [".pdf"])
+    assert drive.index("--no-body") == 0
+    conn = sqlite3.connect(drive.db)
+    doc_id = conn.execute(
+        "SELECT id FROM documents WHERE filename LIKE 'Empt%'").fetchone()[0]
+    d = _authority(tmp_path, aliases="인물\tĀryadeva | 提婆\n인물\tNāgārjuna | 龍樹\n")
+    (tmp_path / "doc_topics.tsv").write_text(
+        "drive_id\ttopic\tcount\n"
+        f"{doc_id}\tNāgārjuna\t132\n{doc_id}\tĀryadeva\t21\n"
+        f"{doc_id}\tGone From The Dictionary\t50\nno-such-doc\tNāgārjuna\t40\n",
+        encoding="utf-8")
+    info = build_index.refresh_derived(conn, d)
+    assert info["topic_docs"] == 1
+    assert conn.execute("SELECT filename, topics FROM documents WHERE topics IS NOT NULL"
+                        ).fetchall() == [("Emptiness_1990.pdf", "2:132,1:21")]
+    (tmp_path / "doc_topics.tsv").unlink()
+    build_index.refresh_derived(conn, d)
+    assert conn.execute("SELECT COUNT(*) FROM documents WHERE topics IS NOT NULL").fetchone()[0] == 0
+    conn.close()
+
+
+def test_body_mentions_are_found_below_name_matches():
+    aliases = [[1, "Nāgārjuna", 1], [1, "龍樹", 1], [1, "용수", 0], [2, "Candrakīrti", 1], [2, "月称", 1]]
+    names = ["龍樹論集", "Emptiness and logic", "A history of alchemy", "Candrakirti on Nagarjuna",
+             "Madhyamaka readers", "Unrelated"]
+    topics = {"Emptiness and logic": [1, 132, 2, 40], "A history of alchemy": [1, 178],
+              "Madhyamaka readers": [2, 25], "龍樹論集": [1, 300]}
+    got = _alias_search(["용수", "~용수", "!용수", '"nagarjuna"', "용수 月称", "용수 logic", "alchemy"],
+                        aliases, names, {"龍": "룡", "樹": "수"}, topics)
+    # 이름으로 찾은 것이 먼저, 본문 언급은 횟수 순으로 그 아래.
+    assert got[0][0] == ["龍樹論集", "Candrakirti on Nagarjuna", "A history of alchemy", "Emptiness and logic"]
+    assert got[0][2] == ["용수 178회", "용수 132회"]
+    assert got[1][0] == ["龍樹論集", "Candrakirti on Nagarjuna"] and got[1][2] == []   # 본문 언급 빼기
+    assert got[2][0] == [] and got[2][2] == []                # 입력한 표기로만: 별칭도 본문도 없음
+    assert got[3][0] == ["Candrakirti on Nagarjuna"]          # 따옴표는 그대로만
+    # 낱말마다 이름이든 본문이든 하나는 맞아야 한다.
+    assert got[4][0] == ["Candrakirti on Nagarjuna", "Emptiness and logic"]
+    assert got[4][2] == ["용수 132회, 月称 40회"]
+    assert got[5][0] == ["Emptiness and logic"] and got[5][2] == ["용수 132회"]
+    assert got[6][0] == ["A history of alchemy"] and got[6][2] == []

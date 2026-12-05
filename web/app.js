@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261206f"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261206g"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -464,7 +464,7 @@ function runAutocomplete() {
     return;
   }
 
-  var hits = searchDocs(q, "", "", true);
+  var hits = lastNamed && lastNamed.key === q ? lastNamed.hits : searchDocs(q, "", "", true);
   var seen = {};
   var unique = [];
   for (var i = 0; i < hits.length && unique.length < AC_LIMIT; i++) {
@@ -612,7 +612,9 @@ function navigateAc(delta) {
 // foldText and looseLatin must stay identical to fold_text and loose_latin
 // there; tests/fixtures/fold_vectors.json checks both.
 
-const PAGE_SIZE = 200;
+// Cards drawn at a time ("더 보기" adds more): fewer on a phone.
+const PAGE_SIZE = (typeof window !== "undefined" && window.matchMedia &&
+  window.matchMedia("(max-width: 640px)").matches) ? 30 : 50;
 let docs = [];
 let folderEl = null;
 let kindEl = null;
@@ -685,7 +687,7 @@ function buildDocIndex() {
     "SELECT drive_id, filename, title, authors, year, folder, relpath, size," +
     " publisher, journal, keywords, " +
     ["kind", "item_count", "name_author", "name_year", "name_title",
-     "search_path", "search_extra", "verified", "note"].map(opt).join(", ") +
+     "search_path", "search_extra", "verified", "note", "topics"].map(opt).join(", ") +
     " FROM documents WHERE is_deleted = 0"
   );
   var groups = {};
@@ -734,6 +736,8 @@ function buildDocIndex() {
       kName: kName, kPath: kPath,
       kAuthor: foldText((r.name_author || "") + " " + (trusted ? r.authors || "" : "")),
       kRest: rest.join(" "),     // searched after kName and kPath: no text is stored twice
+      // Alias groups the body mentions often, as [grp, count, grp, count, …].
+      topics: r.topics ? r.topics.split(/[:,]/).map(Number) : null,
       group: null
     };
     // The same file kept in several folders is shown as one card.
@@ -843,8 +847,9 @@ function termForms(t) {
   return forms;
 }
 
-// terms: [{ parts: [forms, …], alias: [search forms], label: text typed }]
-// A term matches when every part matches, or when any alias form does.
+// terms: [{ parts: [forms, …], alias: [search forms], groups: [alias grp], label: text typed }]
+// A term matches when every part matches, or when any alias form does, or
+// (last) when the document's body mentions one of its alias groups often.
 function parseQuery(q, noAlias) {
   var out = { terms: [], not: [], author: [], folder: [], years: null, aliased: [] };
   var plain = [];          // unquoted words in order; null marks a break
@@ -865,7 +870,7 @@ function parseQuery(q, noAlias) {
     var parts = m[3] != null ? [folded] : folded.split(" ");
     if (!m[1] && !field) {
       if (m[3] != null) {        // a quoted phrase is searched exactly as written
-        out.terms.push({ parts: [termForms(folded)], alias: [], label: raw });
+        out.terms.push({ parts: [termForms(folded)], alias: [], groups: [], label: raw });
         plain.push(null);
       } else {
         parts.forEach(function (p) {
@@ -894,7 +899,7 @@ function parseQuery(q, noAlias) {
     var words = plain.slice(i, i + taken);
     var term = {
       parts: words.map(function (x) { return termForms(x.k); }),
-      alias: [], label: words.map(function (x) { return x.raw; }).join(" ")
+      alias: [], groups: groups, label: words.map(function (x) { return x.raw; }).join(" ")
     };
     if (groups.length) {
       var own = {}, shown = [];
@@ -917,6 +922,8 @@ function parseQuery(q, noAlias) {
 }
 
 let lastAliased = [];    // alias expansions used by the latest full search
+let lastTopic = new Map();   // document → "용수 132회": found only by what its body mentions
+let lastNamed = null;        // { key, hits }: the latest search's hits by name, for autocomplete
 
 function hasAny(hay, forms) {
   for (var i = 0; i < forms.length; i++) if (hay.indexOf(forms[i]) >= 0) return true;
@@ -932,9 +939,13 @@ function inDoc(d, forms, nameOnly) {
 // Ranking: a word found in the filename outweighs one found in the folder
 // path, which outweighs one found only through an alternate spelling or the
 // extracted metadata. Among equals, shorter names first, then alphabetical.
-function searchDocs(q, folder, kind, nameOnly, noAlias) {
+// A document none of whose names match can still be found by its body: the
+// indexer counted how often each alias group occurs in the OCR text and kept
+// the frequent ones (documents.topics). Those rank below every name match.
+function searchDocs(q, folder, kind, nameOnly, noAlias, noTopic) {
   var pq = parseQuery(q, nameOnly || noAlias);
-  if (!nameOnly) lastAliased = pq.aliased;
+  var byTopic = new Map();
+  if (!nameOnly) { lastAliased = pq.aliased; lastTopic = byTopic; lastNamed = null; }
   if (!pq.terms.length && !pq.author.length && !pq.folder.length && !pq.years) return [];
   var hits = [];
   for (var i = 0; i < docs.length; i++) {
@@ -942,7 +953,7 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
     if (folder && d.folder !== folder) continue;
     if (kind && d.kind !== kind) continue;
     if (pq.years && !(d.shownYear >= pq.years[0] && d.shownYear <= pq.years[1])) continue;
-    var ok = true, score = 0, inName = 0, t;
+    var ok = true, score = 0, inName = 0, t, told = "";
     var padded = " " + d.kName;
     for (t = 0; t < pq.terms.length && ok; t++) {
       var term = pq.terms[t], ts = 0, named = 0, all = true;
@@ -963,7 +974,18 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
         else if (!nameOnly && hasAny(d.kPath, term.alias)) as = 10 * term.parts.length;
         else if (!nameOnly && hasAny(d.kRest, term.alias)) as = 4 * term.parts.length;
       }
-      if (!all && !as) { ok = false; break; }
+      if (!all && !as) {
+        var tn = 0, tp = d.topics;
+        if (tp && !nameOnly && !noTopic) {
+          for (var k = 0; k < tp.length; k += 2) {
+            if (term.groups.indexOf(tp[k]) >= 0 && tp[k + 1] > tn) tn = tp[k + 1];
+          }
+        }
+        if (!tn) { ok = false; break; }
+        score += Math.min(tn, 999) / 1000;
+        told += (told ? ", " : "") + term.label + " " + tn.toLocaleString() + "회";
+        continue;
+      }
       if (as >= 28 && (!all || as > ts)) inName++;
       score += all ? Math.max(ts, as) : as;
     }
@@ -974,7 +996,7 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
     for (t = 0; t < pq.folder.length && ok; t++) if (!hasAny(d.kPath, pq.folder[t])) ok = false;
     if (!ok) continue;
     if (pq.terms.length && inName === pq.terms.length) score += 1000;
-    hits.push({ d: d, s: score });
+    hits.push({ d: d, s: score, told: told, named: pq.terms.length > 0 && inName === pq.terms.length });
   }
   hits.sort(function (a, b) {
     return b.s - a.s || a.d.name.length - b.d.name.length || a.d.name.localeCompare(b.d.name);
@@ -986,6 +1008,12 @@ function searchDocs(q, folder, kind, nameOnly, noAlias) {
     if (seen.has(g)) continue;
     seen.add(g);
     out.push(hits[h].d);
+    if (hits[h].told) byTopic.set(hits[h].d, hits[h].told);
+  }
+  // Autocomplete lists the names that matched; it reuses this pass instead
+  // of scanning every document a second time for the same keystroke.
+  if (!nameOnly && !folder && !kind) {
+    lastNamed = { key: q, hits: hits.filter(function (x) { return x.named; }).map(function (x) { return x.d; }) };
   }
   return out;
 }
@@ -1051,10 +1079,42 @@ function runSearch() {
 
   var plainOnly = aliasOffFor === q;
   if (!plainOnly) aliasOffFor = null;
-  renderResults(searchDocs(q, folderEl ? folderEl.value : "", kindEl ? kindEl.value : "", false, plainOnly), q);
+  var noTopic = topicOffFor === q;
+  if (!noTopic) topicOffFor = null;
+  renderResults(searchDocs(q, folderEl ? folderEl.value : "", kindEl ? kindEl.value : "", false, plainOnly, noTopic), q);
 }
 
 let aliasOffFor = null;  // the query the reader asked to search without aliases
+let topicOffFor = null;  // the query the reader asked to search without body mentions
+
+// "이름·폴더 64건 + 본문에서 자주 언급 196건" with a way to leave the latter out.
+function renderTopicNote(q, total) {
+  var old = document.getElementById("topic-note");
+  if (old) old.remove();
+  var off = topicOffFor === q;
+  if (!lastTopic.size && !off) return;
+  var note = document.createElement("div");
+  note.id = "topic-note";
+  note.className = "alias-note";
+  var link = document.createElement("a");
+  link.href = "#";
+  if (off) {
+    note.appendChild(document.createTextNode("본문에서만 언급한 자료는 뺐습니다. "));
+    link.textContent = "본문에서 자주 언급한 자료도 보기";
+  } else {
+    note.appendChild(document.createTextNode(
+      "이름·폴더로 찾은 " + (total - lastTopic.size).toLocaleString() + "건 아래에, 본문에서 자주 언급한 자료 " +
+      lastTopic.size.toLocaleString() + "건을 더했습니다. "));
+    link.textContent = "본문 언급 자료 빼기";
+  }
+  link.addEventListener("click", function (e) {
+    e.preventDefault();
+    topicOffFor = off ? null : q;
+    runSearch();
+  });
+  note.appendChild(link);
+  resultsEl.parentNode.insertBefore(note, resultsEl);
+}
 
 // "함께 검색: 龍樹, Nāgārjuna …" under the result count, with a way to turn it off.
 function renderAliasNote(q) {
@@ -1321,6 +1381,8 @@ function cardHtml(r) {
     '</div>' +
     (r.nameAuthor ? '<div class="card-authors">' + escapeHtml(r.nameAuthor) + '</div>' : "") +
     extra +
+    (lastTopic.has(r) ? '<div class="card-topic" title="파일 이름이 아니라 OCR 본문에 자주 나옵니다.">' +
+      '<span class="card-extracted-label">본문에서 자주 언급</span> ' + escapeHtml(lastTopic.get(r)) + '</div>' : "") +
     (r.verified ? '<div class="card-verified" title="' + escapeHtml(r.name) + '">' +
       '<span class="card-verified-label">확인된 서지</span> ' + escapeHtml(r.note || r.name) + '</div>' : "") +
     (r.dir ? '<div class="card-path"><a href="' + escapeHtml(browseHash(r.dir)) +
@@ -1357,12 +1419,16 @@ function renderResults(hits, q) {
   resultsEl.innerHTML = "";
   lastHits = hits;
   shownCount = 0;
+  var told = lastTopic;        // the "did you mean" probe below runs another search
   renderAliasNote(q);
+  renderTopicNote(q, hits.length);
 
   if (!hits.length) {
     statusEl.textContent = "“" + q + "”에 대한 검색 결과가 없습니다.";
     var alt = suggestQuery(q);
-    if (alt && searchDocs(alt, "", "", false).length) {
+    var found = alt && searchDocs(alt, "", "", false).length;
+    lastTopic = told; lastNamed = null;
+    if (found) {
       statusEl.appendChild(document.createTextNode(" 혹시 "));
       var a = document.createElement("a");
       a.href = "#";
@@ -1564,8 +1630,10 @@ async function init() {
   qEl.addEventListener("input", function () {
     clearTimeout(debounceTimer);
     clearTimeout(acTimer);
-    acTimer = setTimeout(runAutocomplete, AC_DEBOUNCE);
-    debounceTimer = setTimeout(runSearch, 300);
+    // One letter matches most of the library: search it only on Enter.
+    if (qEl.value.trim().length === 1) { closeAc(); return; }
+    // One pass serves both: the search runs, then autocomplete reuses its hits.
+    debounceTimer = setTimeout(function () { runSearch(); runAutocomplete(); }, 200);
   });
 
   // Close autocomplete on outside click
