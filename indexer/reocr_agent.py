@@ -21,6 +21,7 @@ import csv
 import glob
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -31,10 +32,12 @@ from datetime import datetime, timezone, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from quality_metrics import (  # noqa: E402
     compute_metrics, quality_score, clean_body, fix_cjk_spacing, split_sidecar,
+    path_prior,
 )
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DRIVE_ROOT = "/Users/jibak/Library/CloudStorage/GoogleDrive-naspatterns@gmail.com/내 드라이브"
+CONFIG_YAML = os.path.join(REPO, "indexer", "config.yaml")
+CATALOG_DB = os.path.join(REPO, "data", "catalog.sqlite")
 TEXT_ROOT = os.path.join(REPO, "data", "ocr_text")
 RAW_ROOT = os.path.join(REPO, "data", "ocr_text_raw")
 AUDIT_TSV = os.path.join(REPO, "data", "quality", "quality_audit.tsv")
@@ -64,6 +67,37 @@ QUEUE_COLS = ["drive_id", "relpath", "route", "priority", "size_mb", "old_score"
 
 def now_iso():
     return datetime.now(KST).isoformat(timespec="seconds")
+
+
+def load_drive_root():
+    """config.yaml의 drive_root (build_index.py·ocr_agent.py와 같은 설정)."""
+    import yaml
+    with open(CONFIG_YAML, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    root = cfg.get("drive_root") or ""
+    if not root or not os.path.isdir(root):
+        sys.exit(f"[FATAL] drive_root를 찾을 수 없음: {root!r} "
+                 f"({CONFIG_YAML} 확인, Drive 마운트 확인)")
+    return root
+
+
+def current_relpaths():
+    """drive_id → 현재 relpath (catalog.sqlite 기준).
+
+    큐·sidecar의 relpath는 OCR 당시 경로라 Drive 폴더를 정리하면 낡는다.
+    카탈로그는 재색인 때마다 갱신되므로 그쪽을 우선한다.
+    """
+    if not os.path.exists(CATALOG_DB):
+        return {}
+    con = sqlite3.connect(f"file:{CATALOG_DB}?mode=ro", uri=True)
+    try:
+        return {
+            did: rel for did, rel in con.execute(
+                "SELECT drive_id, relpath FROM documents "
+                "WHERE is_deleted = 0 AND drive_id IS NOT NULL AND drive_id != ''")
+        }
+    finally:
+        con.close()
 
 
 # ---------------------------------------------------------------- 큐 관리
@@ -104,7 +138,7 @@ def build_queue(force=False):
             cat, route = r["category"], r["route"]
             if cat == "REOCR_NEEDED" and route == "vision":
                 cjk = float(r["share_han"] or 0) + float(r["share_kana"] or 0)
-                ja_prior = "_東京大学DB" in r["relpath"] or cjk > 0.10
+                ja_prior = path_prior(r["relpath"]) == "ja" or cjk > 0.10
                 priority = 1 if ja_prior else 2
             elif cat == "REOCR_NEEDED" and route in ("tess_san", "tess_bod"):
                 priority = 9  # 후순위 (사용자 지시: 이번 라운드 제외)
@@ -253,6 +287,8 @@ def process_queue(limit=0):
     done_count = 0
     t_start = time.time()
     consecutive_eperm = 0  # Drive 마운트 핸들 붕괴 감지
+    drive_root = load_drive_root()
+    relpaths = current_relpaths()
 
     for r in rows:
         if r["state"] != "PENDING":
@@ -274,7 +310,7 @@ def process_queue(limit=0):
                 r["state"], r["note"] = "DONE", "이미 v2"
                 continue
 
-            pdf_path = os.path.join(DRIVE_ROOT, r["relpath"])
+            pdf_path = os.path.join(drive_root, relpaths.get(did) or r["relpath"])
             if not os.path.exists(pdf_path):
                 r["state"], r["note"] = "PATH_MISSING", "PDF 없음"
                 continue

@@ -12,7 +12,9 @@ Phase 1(quality_audit) / Phase 2(postproc_clean) / Phase 3(reocr_agent)가 공�
 
 from __future__ import annotations
 
+import os
 import re
+import unicodedata
 from collections import Counter
 from typing import Dict, Optional, Tuple
 
@@ -282,19 +284,68 @@ def _reocr_route(m: Dict, prior: str) -> str:
     return "vision"
 
 
+# 폴더명 → 기대 언어권. Drive 폴더를 정리해 이름이 바뀌면 여기 대신
+# indexer/config.yaml 의 ocr.folder_hints 에 새 이름을 추가한다 (기본값과 합쳐짐).
+# sidecar 헤더의 relpath는 OCR 당시 경로라서 옛 이름도 계속 남겨 둬야 한다.
+DEFAULT_FOLDER_HINTS = {
+    "한국어 출판자료": "ko",
+    "_東京大学DB": "ja",
+    "인도고전철학연구회": "mixed",
+}
+
+_folder_hints = None  # type: Optional[list]
+
+
+def _norm(s: str) -> str:
+    # macOS 파일명은 NFD, 설정·소스는 NFC → 비교 전 통일
+    return unicodedata.normalize("NFC", s or "").lower()
+
+
+def set_folder_hints(hints: Optional[Dict[str, str]]) -> None:
+    """폴더 힌트를 직접 지정 (None이면 다음 호출 때 config.yaml에서 다시 읽음)."""
+    global _folder_hints
+    if hints is None:
+        _folder_hints = None
+        return
+    merged = dict(DEFAULT_FOLDER_HINTS)
+    merged.update(hints)
+    _folder_hints = [(_norm(k), v) for k, v in merged.items() if k]
+
+
+def _load_folder_hints() -> list:
+    """config.yaml의 ocr.folder_hints + 기본값. 프로세스당 한 번 (spawn 워커 포함)."""
+    extra = {}
+    try:
+        import yaml  # 선택 의존성: 없으면 기본값만 사용
+        cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.yaml")
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh) or {}
+        extra = (cfg.get("ocr") or {}).get("folder_hints") or {}
+    except Exception:
+        extra = {}
+    set_folder_hints({str(k): str(v) for k, v in extra.items()})
+    return _folder_hints
+
+
 def path_prior(relpath: str) -> str:
     """경로에서 기대 언어권 추정."""
-    p = relpath.lower()
-    if "한국어 출판자료" in relpath:
+    p = _norm(relpath)
+    hints = _folder_hints if _folder_hints is not None else _load_folder_hints()
+    by_prior = {}
+    for needle, prior in hints:
+        if needle in p:
+            by_prior.setdefault(prior, needle)
+    # 우선순위는 기존 규칙 순서를 유지: ko → tibetan → ja → devanagari → 나머지
+    if "ko" in by_prior:
         return "ko"
-    if "チベット" in relpath or "tibetan" in p or "/zoukan" in p or "蔵漢" in relpath:
+    if "チベット" in p or "tibetan" in p or "/zoukan" in p or "蔵漢" in p:
         return "tibetan"
-    if "_東京大学db" in p or "_東京大学DB" in relpath:
+    if "ja" in by_prior:
         return "ja"
     if "devanagari" in p:
         return "devanagari"
-    if "인도고전철학연구회" in relpath:
-        return "mixed"
+    for prior in by_prior:
+        return prior
     return ""
 
 

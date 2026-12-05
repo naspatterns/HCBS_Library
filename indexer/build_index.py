@@ -426,7 +426,58 @@ def upsert_document(
     )
 
 
-def main() -> int:
+def update_location(conn: sqlite3.Connection, key: str, job: FileJob) -> None:
+    """Moved/renamed file whose content is unchanged: refresh only the path
+    columns, keeping title/authors/body as they are."""
+    conn.execute(
+        "UPDATE documents SET path = ?, filename = ?, folder = ?, relpath = ?, "
+        "indexed_at = ? WHERE id = ?",
+        (
+            str(job.path),
+            _nfc(job.path.name),
+            _nfc(job.folder),
+            _nfc(job.relpath),
+            int(time.time()),
+            key,
+        ),
+    )
+
+
+# Soft-delete guard: refuse to mark more than this share of the active
+# catalog as deleted in one run (a renamed include folder or an unmounted
+# Drive otherwise wipes the whole catalog).
+MASS_DELETE_RATIO = 0.05
+MASS_DELETE_MIN = 50
+
+EXIT_MISSING_FOLDER = 2
+EXIT_MASS_DELETE = 3
+
+
+def check_folders(cfg: dict) -> list[str]:
+    """Return human-readable problems with drive_root / include_folders."""
+    problems: list[str] = []
+    drive_root = Path(cfg.get("drive_root") or "")
+    if not cfg.get("drive_root") or not drive_root.is_dir():
+        problems.append(f"drive_root 없음: {drive_root}")
+        return problems
+    folders = cfg.get("include_folders") or []
+    if not folders:
+        problems.append("include_folders 가 비어 있음")
+    for folder in folders:
+        if not (drive_root / folder).is_dir():
+            problems.append(f"include 폴더 없음: {drive_root / folder}")
+    return problems
+
+
+def write_plan(plan_path: Path, rows: list[tuple[str, str, str, str]]) -> None:
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    with plan_path.open("w", encoding="utf-8", newline="") as f:
+        f.write("action\tdrive_id\told_relpath\tnew_relpath\n")
+        for row in rows:
+            f.write("\t".join(c.replace("\t", " ").replace("\n", " ") for c in row) + "\n")
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=None, help="Path to config.yaml")
     ap.add_argument("--db", default=None, help="Override catalog.sqlite path")
@@ -439,9 +490,19 @@ def main() -> int:
     ap.add_argument("--refresh-ids", default=None, metavar="FILE",
                     help="File with drive_ids (one per line) to force-refresh "
                          "from sidecars even if the PDF is unchanged")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Change nothing; report what would be moved/new/missing "
+                         "and write the list to data/reindex_plan.tsv")
+    ap.add_argument("--plan-out", default=None, metavar="FILE",
+                    help="Where --dry-run writes its plan (default data/reindex_plan.tsv)")
+    ap.add_argument("--allow-missing", action="store_true",
+                    help="Proceed even if an include folder does not exist")
+    ap.add_argument("--allow-mass-delete", action="store_true",
+                    help="Proceed even if more than 5%% of the catalog would be "
+                         "marked deleted")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="Print each file as it's processed")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     here = Path(__file__).resolve().parent
     cfg_path = Path(args.config) if args.config else here / "config.yaml"
@@ -450,13 +511,34 @@ def main() -> int:
 
     repo_root = here.parent
     db_path = Path(args.db) if args.db else repo_root / "data" / "catalog.sqlite"
-    conn = open_db(db_path)
 
-    # Load existing state: key -> (mtime, size, is_deleted)
-    existing: dict[str, tuple[int, int, int, int]] = {
-        row[0]: (row[1] or 0, row[2] or 0, row[3] or 0, row[4] or 0)
+    # Refuse to run against a missing Drive mount / renamed include folder:
+    # everything under it would otherwise be soft-deleted below.
+    problems = check_folders(cfg)
+    if problems:
+        for p in problems:
+            print(f"[error] {p}", file=sys.stderr)
+        if not args.allow_missing or not Path(cfg.get("drive_root") or "").is_dir():
+            print("[abort] 색인 대상 폴더를 찾을 수 없어 중단합니다. Drive 마운트와 "
+                  "config.yaml의 drive_root/include_folders를 확인하세요. "
+                  "(의도한 경우 --allow-missing)", file=sys.stderr)
+            return EXIT_MISSING_FOLDER
+
+    if args.dry_run:
+        if db_path.exists():
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        else:
+            conn = sqlite3.connect(":memory:")
+            conn.executescript(SCHEMA)
+    else:
+        conn = open_db(db_path)
+
+    # Load existing state: key -> (mtime, size, is_deleted, body_len, relpath)
+    existing: dict[str, tuple[int, int, int, int, str]] = {
+        row[0]: (row[1] or 0, row[2] or 0, row[3] or 0, row[4] or 0, row[5] or "")
         for row in conn.execute(
-            "SELECT id, mtime, size, is_deleted, length(coalesce(body,'')) FROM documents"
+            "SELECT id, mtime, size, is_deleted, length(coalesce(body,'')), relpath "
+            "FROM documents"
         )
     }
 
@@ -467,10 +549,14 @@ def main() -> int:
         print(f"[refresh-ids] {len(refresh_ids):,} drive_ids will be force-refreshed")
 
     seen_keys: set[str] = set()
+    # "moved" counts every existing document whose relpath changed, whether
+    # or not its content was also re-read ("updated").
     stats = {
-        "new": 0, "updated": 0, "skipped": 0, "errors": 0,
+        "new": 0, "updated": 0, "moved": 0, "skipped": 0, "errors": 0,
         "with_sidecar": 0, "without_sidecar": 0,
     }
+    plan_rows: list[tuple[str, str, str, str]] = []
+    writes = 0
     started = time.time()
     max_body = int(cfg.get("max_body_chars", 1_000_000))
 
@@ -510,8 +596,36 @@ def main() -> int:
             and not (prev[3] == 0 and sidecar_available)
             and not (drive_id is not None and drive_id in refresh_ids)
         )
-        if unchanged:
+        new_rel = _nfc(job.relpath) or ""
+        moved = prev is not None and prev[2] == 0 and prev[4] != new_rel
+        if moved:
+            stats["moved"] += 1
+            plan_rows.append(("moved", key, prev[4], new_rel))
+        elif prev is None:
+            plan_rows.append(("new", key, "", new_rel))
+
+        if unchanged and not moved:
             stats["skipped"] += 1
+            continue
+
+        if args.dry_run:
+            if prev is None:
+                stats["new"] += 1
+            elif not unchanged:
+                stats["updated"] += 1
+            continue
+
+        if unchanged:
+            # Same content, new location: cheap path-only update.
+            try:
+                update_location(conn, key, job)
+            except Exception as e:
+                stats["errors"] += 1
+                print(f"[error] {job.path}: {e}", file=sys.stderr)
+                continue
+            writes += 1
+            if writes % 200 == 0:
+                conn.commit()
             continue
 
         try:
@@ -568,14 +682,45 @@ def main() -> int:
     # Soft-delete anything we didn't see (skip when --limit, since we
     # only walked a partial subset and "missing" doesn't mean deleted).
     deleted = 0
+    exit_code = 0
     if cfg.get("soft_delete", True) and not args.limit:
+        active = sum(1 for v in existing.values() if v[2] == 0)
         missing = [k for k in existing.keys() if k not in seen_keys and existing[k][2] == 0]
         for k in missing:
-            conn.execute(
-                "UPDATE documents SET is_deleted = 1 WHERE id = ?", (k,)
-            )
-            deleted += 1
+            plan_rows.append(("missing", k, existing[k][4], ""))
+        threshold = max(MASS_DELETE_MIN, int(active * MASS_DELETE_RATIO))
+        if len(missing) > threshold and not args.allow_mass_delete:
+            exit_code = EXIT_MASS_DELETE
+            stats["missing_not_deleted"] = len(missing)
+            print(f"[abort] 카탈로그 활성 문서 {active:,}건 중 {len(missing):,}건이 "
+                  f"보이지 않습니다 (허용 한도 {threshold:,}건). 삭제 표시를 하지 "
+                  "않았습니다. include_folders가 맞는지, 파일이 재업로드되어 "
+                  "Drive ID가 바뀐 것은 아닌지 확인하세요. "
+                  "(의도한 경우 --allow-mass-delete)", file=sys.stderr)
+        elif args.dry_run:
+            deleted = len(missing)
+        else:
+            for k in missing:
+                conn.execute(
+                    "UPDATE documents SET is_deleted = 1 WHERE id = ?", (k,)
+                )
+                deleted += 1
     stats["deleted"] = deleted
+
+    if args.dry_run:
+        conn.close()
+        plan_path = (Path(args.plan_out) if args.plan_out
+                     else repo_root / "data" / "reindex_plan.tsv")
+        write_plan(plan_path, plan_rows)
+        summary = {
+            "dry_run": True,
+            "db": str(db_path),
+            "plan": str(plan_path),
+            "duration_sec": round(time.time() - started, 2),
+            **stats,
+        }
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return exit_code
 
     finished = time.time()
     conn.execute(
@@ -614,7 +759,7 @@ def main() -> int:
         **stats,
     }
     print(json.dumps(summary, indent=2, ensure_ascii=False))
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

@@ -45,6 +45,13 @@ ocr:
 
   languages: "eng+kor+jpn+chi_tra+chi_sim+deu+san"
 
+  # 폴더명(경로 일부) → 기대 언어권. 품질 채점·재OCR 우선순위에 쓰인다.
+  # 값: ko / ja / zh / mixed / west / tibetan / devanagari
+  # 기본값(한국어 출판자료=ko, _東京大学DB=ja, 인도고전철학연구회=mixed)에 더해진다.
+  # Drive 폴더 이름을 바꿨으면 새 이름을 여기에 추가한다.
+  folder_hints: {}
+  #  "새 폴더 이름": ja
+
   crossref_enabled: true
   crossref_email: ""
   crossref_min_title_chars: 12

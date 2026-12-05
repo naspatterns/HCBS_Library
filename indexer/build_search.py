@@ -23,6 +23,11 @@ Usage:
   python build_search.py --incremental   # add only new sidecars (default)
   python build_search.py --status        # report counts, do nothing
   python build_search.py --query "..."   # quick sanity check
+  python build_search.py --dry-run       # report pending changes, write nothing
+
+Every incremental run also reconciles the index with catalog.sqlite: docs
+whose relpath/folder/filename changed get the new location (no re-tokenizing),
+and docs the catalog marks deleted are removed.
 """
 
 from __future__ import annotations
@@ -111,7 +116,13 @@ CREATE TRIGGER IF NOT EXISTS docs_ad AFTER DELETE ON docs BEGIN
         VALUES('delete', old.rowid, old.title, old.authors, old.keywords, old.journal, old.body);
 END;
 
-CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE ON docs BEGIN
+"""
+
+# The update trigger only fires for the FTS-indexed columns, so a path-only
+# change (relpath/folder/filename after a Drive reorganisation) does not
+# re-tokenize a multi-megabyte body.
+UPDATE_TRIGGER_SQL = """
+CREATE TRIGGER docs_au AFTER UPDATE OF title, authors, keywords, journal, body ON docs BEGIN
     INSERT INTO docs_fts_uni(docs_fts_uni, rowid, title, authors, keywords, journal, body)
         VALUES('delete', old.rowid, old.title, old.authors, old.keywords, old.journal, old.body);
     INSERT INTO docs_fts_uni(rowid, title, authors, keywords, journal, body)
@@ -122,6 +133,11 @@ CREATE TRIGGER IF NOT EXISTS docs_au AFTER UPDATE ON docs BEGIN
         VALUES (new.rowid, new.title, new.authors, new.keywords, new.journal, new.body);
 END;
 """
+
+# Refuse to prune more than this share of the index in one run.
+MASS_DELETE_RATIO = 0.05
+MASS_DELETE_MIN = 50
+EXIT_MASS_DELETE = 3
 
 
 # --- Sidecar parsing --------------------------------------------------------
@@ -215,6 +231,14 @@ def open_search_db(rebuild: bool = False) -> sqlite3.Connection:
                 p.unlink()
     con = sqlite3.connect(str(SEARCH_DB))
     con.executescript(SCHEMA_SQL)
+    # (Re)create the update trigger; older databases have one that fires on
+    # every column.
+    row = con.execute(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='docs_au'"
+    ).fetchone()
+    if row is None or "UPDATE OF" not in (row[0] or ""):
+        con.execute("DROP TRIGGER IF EXISTS docs_au")
+        con.executescript(UPDATE_TRIGGER_SQL)
     con.commit()
     return con
 
@@ -224,14 +248,61 @@ def existing_drive_ids(con: sqlite3.Connection) -> set[str]:
     return {row[0] for row in cur}
 
 
+def load_deleted_ids(con_cat: sqlite3.Connection) -> set[str]:
+    """drive_ids the catalog marks as deleted (file gone from Drive)."""
+    cur = con_cat.execute(
+        "SELECT drive_id FROM documents "
+        "WHERE is_deleted = 1 AND drive_id IS NOT NULL AND drive_id != ''"
+    )
+    return {row[0] for row in cur}
+
+
+def plan_sync(con: sqlite3.Connection, meta: dict[str, dict],
+              deleted_ids: set[str]) -> tuple[list[tuple], list[str]]:
+    """Compare the index with the catalog.
+
+    Returns (moves, prune): `moves` are (relpath, folder, filename, drive_id)
+    for docs whose location changed; `prune` are drive_ids to drop because
+    the catalog marks them deleted.
+    """
+    moves: list[tuple] = []
+    prune: list[str] = []
+    for drive_id, relpath, folder, filename in con.execute(
+        "SELECT drive_id, relpath, folder, filename FROM docs"
+    ):
+        m = meta.get(drive_id)
+        if m is None:
+            if drive_id in deleted_ids:
+                prune.append(drive_id)
+            continue
+        want = (nfc(m.get("relpath")) or "", nfc(m.get("folder")) or "",
+                nfc(m.get("filename")) or "")
+        if want != (relpath or "", folder or "", filename or ""):
+            moves.append((*want, drive_id))
+    return moves, prune
+
+
 def upsert_doc(con: sqlite3.Connection, doc: dict) -> None:
-    """Insert or replace a single doc row. Triggers will sync the FTS tables."""
+    """Insert or update a single doc row. Triggers will sync the FTS tables.
+
+    A real UPSERT rather than INSERT OR REPLACE: REPLACE deletes the old row
+    without firing the delete trigger, which leaves the old body's tokens
+    behind in both FTS indexes.
+    """
     con.execute(
         """
-        INSERT OR REPLACE INTO docs
+        INSERT INTO docs
           (drive_id, relpath, folder, filename, title, authors, year,
            publisher, journal, keywords, lang, size_mb, body, body_chars, indexed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(drive_id) DO UPDATE SET
+            relpath=excluded.relpath, folder=excluded.folder,
+            filename=excluded.filename, title=excluded.title,
+            authors=excluded.authors, year=excluded.year,
+            publisher=excluded.publisher, journal=excluded.journal,
+            keywords=excluded.keywords, lang=excluded.lang,
+            size_mb=excluded.size_mb, body=excluded.body,
+            body_chars=excluded.body_chars, indexed_at=excluded.indexed_at
         """,
         (
             doc["drive_id"],
@@ -254,18 +325,32 @@ def upsert_doc(con: sqlite3.Connection, doc: dict) -> None:
 
 
 def build(incremental: bool = True, rebuild: bool = False,
-          refresh_ids: set | None = None) -> int:
+          refresh_ids: set | None = None, dry_run: bool = False,
+          allow_mass_delete: bool = False) -> int:
+    """Build or update search.sqlite. Returns a process exit code."""
     started = time.time()
-    print(f"[start] mode={'rebuild' if rebuild else ('incremental' if incremental else 'full')}")
+    print(f"[start] mode={'rebuild' if rebuild else ('incremental' if incremental else 'full')}"
+          f"{' (dry-run)' if dry_run else ''}")
 
-    con_search = open_search_db(rebuild=rebuild)
+    if dry_run:
+        if SEARCH_DB.exists() and not rebuild:
+            con_search = sqlite3.connect(f"file:{SEARCH_DB}?mode=ro", uri=True)
+        else:
+            con_search = sqlite3.connect(":memory:")
+            con_search.execute(
+                "CREATE TABLE docs (drive_id TEXT, relpath TEXT, folder TEXT, filename TEXT)")
+    else:
+        con_search = open_search_db(rebuild=rebuild)
     con_catalog = sqlite3.connect(f"file:{CATALOG_DB}?mode=ro", uri=True)
 
     print(f"[catalog] loading metadata from {CATALOG_DB.name}…")
     meta = load_catalog_metadata(con_catalog)
-    print(f"[catalog] loaded {len(meta):,} documents")
+    deleted_ids = load_deleted_ids(con_catalog)
+    print(f"[catalog] loaded {len(meta):,} documents "
+          f"({len(deleted_ids):,} marked deleted)")
 
-    skip_ids = existing_drive_ids(con_search) if incremental and not rebuild else set()
+    indexed_ids = existing_drive_ids(con_search)
+    skip_ids = set(indexed_ids) if incremental and not rebuild else set()
     if refresh_ids:
         n_before = len(skip_ids)
         skip_ids -= refresh_ids
@@ -273,13 +358,43 @@ def build(incremental: bool = True, rebuild: bool = False,
     if skip_ids:
         print(f"[incremental] {len(skip_ids):,} docs already in search.sqlite, will skip")
 
+    sidecars = list(iter_sidecars(OCR_TEXT_DIR))
+    print(f"[scan] found {len(sidecars):,} sidecar files")
+
+    # --- Reconcile the existing index with the catalog (moves / deletions) --
+    moves, prune = plan_sync(con_search, meta, deleted_ids)
+    print(f"[sync] {len(moves):,} docs moved/renamed, "
+          f"{len(prune):,} docs deleted from the catalog")
+    threshold = max(MASS_DELETE_MIN, int(len(indexed_ids) * MASS_DELETE_RATIO))
+    if len(prune) > threshold and not allow_mass_delete:
+        print(f"[abort] 색인된 {len(indexed_ids):,}건 중 {len(prune):,}건을 지우려 합니다 "
+              f"(허용 한도 {threshold:,}건). 아무것도 바꾸지 않았습니다. "
+              "catalog.sqlite가 올바르게 재색인됐는지 확인하세요. "
+              "(의도한 경우 --allow-mass-delete)", file=sys.stderr)
+        return EXIT_MASS_DELETE
+
+    if dry_run:
+        n_new = sum(1 for p in sidecars
+                    if p.stem not in skip_ids and p.stem not in deleted_ids)
+        print(f"\n[dry-run] would add/refresh {n_new:,}, update paths of "
+              f"{len(moves):,}, remove {len(prune):,}. Nothing was changed.")
+        return 0
+
+    if moves:
+        con_search.executemany(
+            "UPDATE docs SET relpath = ?, folder = ?, filename = ? WHERE drive_id = ?",
+            moves,
+        )
+    if prune:
+        con_search.executemany(
+            "DELETE FROM docs WHERE drive_id = ?", [(d,) for d in prune])
+    con_search.commit()
+
     n_added = 0
     n_skipped = 0
     n_no_meta = 0
     n_bad = 0
-
-    sidecars = list(iter_sidecars(OCR_TEXT_DIR))
-    print(f"[scan] found {len(sidecars):,} sidecar files")
+    n_deleted_skipped = 0
 
     con_search.execute("BEGIN")
     for i, side_path in enumerate(sidecars, 1):
@@ -287,6 +402,10 @@ def build(incremental: bool = True, rebuild: bool = False,
         drive_id = side_path.stem
         if drive_id in skip_ids:
             n_skipped += 1
+            continue
+        if drive_id in deleted_ids:
+            # File is gone from Drive; its link would be dead.
+            n_deleted_skipped += 1
             continue
 
         parsed = parse_sidecar(side_path)
@@ -352,8 +471,10 @@ def build(incremental: bool = True, rebuild: bool = False,
 
     elapsed = time.time() - started
     print(f"\n[done] {n_added:,} added, {n_skipped:,} skipped, "
+          f"{len(moves):,} paths updated, {len(prune):,} removed, "
+          f"{n_deleted_skipped:,} deleted-in-catalog sidecars ignored, "
           f"{n_no_meta:,} without catalog meta, {n_bad:,} bad — in {elapsed:.1f}s")
-    return n_added
+    return 0
 
 
 # --- Status / Query helpers -------------------------------------------------
@@ -416,7 +537,7 @@ def cmd_query(q: str, limit: int = 5) -> int:
 
 
 # --- Main -------------------------------------------------------------------
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--rebuild", action="store_true",
@@ -432,7 +553,12 @@ def main() -> int:
     ap.add_argument("--refresh-ids", default=None, metavar="FILE",
                     help="file with drive_ids (one per line) to force-refresh "
                          "even if already indexed (implies incremental)")
-    args = ap.parse_args()
+    ap.add_argument("--dry-run", action="store_true",
+                    help="change nothing; report how many docs would be added, "
+                         "re-pathed and removed")
+    ap.add_argument("--allow-mass-delete", action="store_true",
+                    help="proceed even if more than 5%% of the index would be removed")
+    args = ap.parse_args(argv)
 
     if args.status:
         return cmd_status()
@@ -446,8 +572,9 @@ def main() -> int:
     if args.refresh_ids:
         with open(args.refresh_ids, "r", encoding="utf-8") as f:
             refresh_ids = {line.strip() for line in f if line.strip()}
-    return 0 if build(incremental=incremental, rebuild=rebuild,
-                      refresh_ids=refresh_ids) >= 0 else 1
+    return build(incremental=incremental, rebuild=rebuild,
+                 refresh_ids=refresh_ids, dry_run=args.dry_run,
+                 allow_mass_delete=args.allow_mass_delete)
 
 
 if __name__ == "__main__":
