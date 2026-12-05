@@ -443,11 +443,13 @@ def _alias_tense():
 @pytest.mark.parametrize("iast, hangul", [
     ("Candrakīrti", "짠드라끼르띠"), ("Pramāṇavārttika", "쁘라마나바릇띠까"),
     ("Dharmakīrti", "다르마끼르띠"), ("Abhidharmakośa", "아비다르마꼬샤"),
-    ("Tattvasaṃgraha", "땃뜨바상그라하"), ("Buddhapālita", "붓다빨리따"),
+    ("Tattvasaṃgraha", "땃뜨바쌍그라하"), ("Buddhapālita", "붓다빨리따"),
     ("Prajñāpāramitā", "쁘라즈냐빠라미따"), ("Kumārila", "꾸마릴라"),
-    ("Patañjali", "빠딴잘리"), ("Upaniṣad", "우빠니샷"), ("Sāṃkhya", "상캬"),
+    ("Patañjali", "빠딴잘리"), ("Upaniṣad", "우빠니샷"), ("Sāṃkhya", "쌍캬"),
     ("Īśvarakṛṣṇa", "이슈바라끄리슈나"), ("Yuktidīpikā", "육띠디삐까"),
     ("Sthiramati", "스티라마띠"),          # aspirates stay ㅌ ㅋ ㅍ ㅊ
+    ("Kathāsaritsāgara", "까타싸릿싸가라"), ("Vātsyāyana", "바쯔야야나"),
+    ("Vasubandhu", "바쑤반두"), ("Sarvāstivāda", "싸르바스띠바다"),
     ("Nāgārjuna", "나가르주나"),           # voiced stops are unchanged
     ("Maṇḍana Miśra", "만다나미슈라"),
 ])

@@ -2,8 +2,9 @@
 """alias_tense.py — 별칭 사전의 산스크리트·팔리 표기에 한글 된소리 음사를 더한다.
 
 한국 인도학·불교학의 관행대로 무성 무기음을 된소리로 적는다:
-  k → ㄲ, c → ㅉ, ṭ·t → ㄸ, p → ㅃ      (kh ch ṭh th ph 는 ㅋ ㅊ ㅌ ㅌ ㅍ)
-  Candrakīrti → 짠드라끼르띠, Pramāṇavārttika → 쁘라마나바릇띠까
+  k → ㄲ, c → ㅉ, ṭ·t → ㄸ, p → ㅃ, s → ㅆ   (kh ch ṭh th ph 는 ㅋ ㅊ ㅌ ㅌ ㅍ)
+  Candrakīrti → 짠드라끼르띠, Pramāṇavārttika → 쁘라마나바릇띠까,
+  Kathāsaritsāgara → 까타싸릿싸가라, Vātsyāyana → 바쯔야야나
 
   python tools/alias_tense.py            # 무엇이 더해질지 보여 주기만 한다
   python tools/alias_tense.py --write    # data/authority/aliases.tsv 에 더한다
@@ -35,7 +36,7 @@ CONS = {
     "ṭ": "ㄸ", "ṭh": "ㅌ", "ḍ": "ㄷ", "ḍh": "ㄷ", "ṇ": "ㄴ",
     "t": "ㄸ", "th": "ㅌ", "d": "ㄷ", "dh": "ㄷ", "n": "ㄴ",
     "p": "ㅃ", "ph": "ㅍ", "b": "ㅂ", "bh": "ㅂ", "m": "ㅁ",
-    "r": "ㄹ", "l": "ㄹ", "ḷ": "ㄹ", "v": "ㅂ", "s": "ㅅ", "ś": "ㅅ", "ṣ": "ㅅ", "h": "ㅎ",
+    "r": "ㄹ", "l": "ㄹ", "ḷ": "ㄹ", "v": "ㅂ", "s": "ㅆ", "ś": "ㅅ", "ṣ": "ㅅ", "h": "ㅎ",
 }
 STOPS = {"k", "kh", "g", "gh", "c", "ch", "j", "jh", "ṭ", "ṭh", "ḍ", "ḍh",
          "t", "th", "d", "dh", "p", "ph", "b", "bh"}
@@ -143,14 +144,21 @@ def word_to_hangul(word: str) -> str:
             i += 1
             continue
         # No vowel follows.
+        s_onset = nxt == "s" and is_vowel(i + 2)       # sarit-sāgara → 릿싸
+        if t == "t" and nxt == "s" and not s_onset:    # Vātsyāyana → 바쯔야야나
+            out.append("쯔")
+            i += 2
+            continue
         if t in NASAL_CODA and (nxt in CONS or not nxt):
             add_coda(NASAL_CODA[t], _compose(CONS[t], "ㅡ"))
-        elif t in STOPS and (nxt in STOPS or not nxt):
+        elif t in STOPS and (nxt in STOPS or s_onset or not nxt):
             add_coda(STOP_CODA.get(t, "ㅅ"), _compose(CONS[t], "ㅡ"))        # buddha → 붓다
         elif t in ("l", "ḷ"):
             add_coda("ㄹ", "르")
         elif t in SIBILANT:
             out.append("슈")
+        elif t == "s":
+            out.append("스")
         else:
             out.append(_compose(CONS[t], "ㅡ"))
         i += 1
