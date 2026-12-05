@@ -519,3 +519,29 @@ footer {
     text-align: right;
   }
 }
+
+/* ----- Metadata cards: filename-first layout ----- */
+.card-title { overflow-wrap: anywhere; }
+
+.card-extracted {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+}
+.card-extracted-label {
+  display: inline-block;
+  font-size: 0.72rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-pill-bg);
+  color: var(--color-pill-text);
+  vertical-align: 0.05em;
+}
+
+.card-path {
+  font-size: 0.8rem;
+  color: var(--color-text-light);
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+}

@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20260411"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261205"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac
@@ -224,13 +224,13 @@ let db = null;
 let mode = "meta";
 let totalDocs = 0;
 let bodyDocs = 0;
-const BODY_SEARCH_ENABLED = true; // v0.2: 외부 검색 서버 사용
+const BODY_SEARCH_ENABLED = false; // 1단계: 메타데이터 검색만 공개. 본문 검색 서버를 열면 true 로.
 let debounceTimer = null;
 let acTimer = null;   // autocomplete debounce
 let acIndex = -1;     // currently highlighted autocomplete item
 
 const MODE_PLACEHOLDER = {
-  meta: "제목, 저자, 학술지, 키워드로 검색…",
+  meta: "파일명, 저자, 연도로 검색… (예: nagarjuna 1990)",
   body: "OCR 본문에서 키워드 검색…",
 };
 
@@ -357,6 +357,9 @@ async function loadDb() {
   );
   bodyDocs = bodyResult.length ? bodyResult[0].values[0][0] : 0;
 
+  buildDocIndex();
+  fillFolderFilter();
+
   // Update footer
   $("#footer small").textContent =
     "HCBS Library \u00B7 Powered by sql.js \u00B7 \uCD1D " + totalDocs.toLocaleString() + "\uAC74 \uC778\uB371\uC2F1";
@@ -422,58 +425,20 @@ const AC_DEBOUNCE = 150;
 function runAutocomplete() {
   var q = qEl.value.trim();
 
-  // Autocomplete is metadata-only (sql.js); skip in body mode.
-  if (mode === "body" || !db || q.length < AC_MIN_CHARS) {
+  // Autocomplete is metadata-only; skip in body mode.
+  if (mode === "body" || !docs.length || q.length < AC_MIN_CHARS) {
     closeAc();
     return;
   }
 
-  var like = "%" + escapeLike(q.toLowerCase()) + "%";
-  var prefix = escapeLike(q.toLowerCase()) + "%";
-  var results = [];
-
-  for (var fi = 0; fi < AC_FIELDS.length; fi++) {
-    var f = AC_FIELDS[fi];
-    var col = f.column;
-    try {
-      var sql =
-        "SELECT DISTINCT " + col + " AS val, title, year" +
-        " FROM documents" +
-        " WHERE is_deleted = 0" +
-        "   AND " + col + " IS NOT NULL AND " + col + " != ''" +
-        "   AND lower(" + col + ") LIKE :q ESCAPE '\\'" +
-        " ORDER BY" +
-        "   CASE WHEN lower(" + col + ") LIKE :prefix ESCAPE '\\' THEN 0 ELSE 1 END," +
-        "   year DESC NULLS LAST," +
-        "   " + col + " COLLATE NOCASE" +
-        " LIMIT :lim";
-      var stmt = db.prepare(sql);
-      stmt.bind({ ":q": like, ":prefix": prefix, ":lim": AC_LIMIT });
-      while (stmt.step()) {
-        var row = stmt.getAsObject();
-        results.push({
-          text: row.val,
-          year: row.year,
-          field: f.label,
-          column: col
-        });
-      }
-      stmt.free();
-    } catch (e) {
-      // skip field on error (e.g. column doesn't exist yet)
-    }
-    if (results.length >= AC_LIMIT) break;
-  }
-
-  // Deduplicate by text and limit
+  var hits = searchDocs(q, "", true);
   var seen = {};
   var unique = [];
-  for (var ri = 0; ri < results.length && unique.length < AC_LIMIT; ri++) {
-    var key = results[ri].text.toLowerCase();
-    if (!seen[key]) {
-      seen[key] = true;
-      unique.push(results[ri]);
-    }
+  for (var i = 0; i < hits.length && unique.length < AC_LIMIT; i++) {
+    var d = hits[i];
+    if (seen[d.kName]) continue;
+    seen[d.kName] = true;
+    unique.push({ text: d.name, year: d.shownYear, field: "", column: "title" });
   }
 
   if (!unique.length) {
@@ -600,6 +565,117 @@ function navigateAc(delta) {
   qEl.setAttribute("aria-activedescendant", items[acIndex].id);
 }
 
+// ---- In-memory metadata index ----
+// Filenames are the curated metadata of this library (Author_Year@Title.pdf);
+// the title/authors/year columns are machine-extracted and often wrong. So
+// search and display are built around the filename, and matching is done in
+// memory on a folded key: case-insensitive, Latin diacritics ignored
+// (siva = Śiva), punctuation treated as spaces, every query word must match.
+
+const RESULT_LIMIT = 200;
+let docs = [];
+let folderEl = null;
+
+function foldText(s) {
+  return (s || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")   // Latin combining marks only; kana dakuten (U+3099) stay
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[\s_\-@.,;:!?()\[\]{}<>'"`\u2018\u2019\u201C\u201D\u00B7\u30FB\/\\+&=~|*#]+/g, " ")
+    .trim();
+}
+
+const YEAR_RE = /(^|\D)(1[5-9]\d\d|20[0-2]\d)(?=\D|$)/;
+
+// Only a year that is written in the filename is shown.
+function yearFromName(name, extracted) {
+  if (extracted && name.indexOf(String(extracted)) >= 0) return extracted;
+  var m = YEAR_RE.exec(name);
+  return m ? parseInt(m[2], 10) : null;
+}
+
+function buildDocIndex() {
+  docs = [];
+  var stmt = db.prepare(
+    "SELECT drive_id, filename, title, authors, year, folder, relpath, size," +
+    " publisher, place, journal, keywords" +
+    " FROM documents WHERE is_deleted = 0"
+  );
+  while (stmt.step()) {
+    var r = stmt.getAsObject();
+    var name = (r.filename || "").replace(/\.pdf$/i, "");
+    var rel = r.relpath || "";
+    var dir = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
+    var at = r.folder ? dir.indexOf(r.folder) : -1;
+    if (at > 0) dir = dir.slice(at);
+    var kName = foldText(name);
+    var kTitle = foldText(r.title);
+    // Extracted title/authors (PDF text, Crossref lookup) are often those of
+    // a different paper. Show them only when the filename corroborates them:
+    // at least two longer words of the extracted title occur in the filename.
+    var trusted = false;
+    if ((r.authors || r.journal) && kTitle && kTitle !== kName) {
+      var shared = 0, words = kTitle.split(" ");
+      for (var w = 0; w < words.length && shared < 2; w++) {
+        if (words[w].length >= 4 && kName.indexOf(words[w]) >= 0) shared++;
+      }
+      trusted = shared >= 2;
+    }
+    docs.push({
+      drive_id: r.drive_id, name: name, folder: r.folder || "", dir: dir, size: r.size,
+      title: trusted ? r.title : "", authors: trusted ? (r.authors || "") : "",
+      journal: r.journal || "", publisher: r.publisher || "", place: r.place || "",
+      keywords: r.keywords || "",
+      shownYear: yearFromName(name, r.year),
+      kName: kName,
+      kAll: kName + " " + kTitle + " " +
+            foldText([r.authors, r.journal, r.publisher, r.keywords].filter(Boolean).join(" "))
+    });
+  }
+  stmt.free();
+}
+
+function fillFolderFilter() {
+  folderEl = document.getElementById("folder");
+  if (!folderEl) return;
+  var counts = {};
+  docs.forEach(function (d) { counts[d.folder] = (counts[d.folder] || 0) + 1; });
+  Object.keys(counts).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (f) {
+    var opt = document.createElement("option");
+    opt.value = f;
+    opt.textContent = f + " (" + counts[f].toLocaleString() + ")";
+    folderEl.appendChild(opt);
+  });
+  folderEl.addEventListener("change", runSearch);
+  document.getElementById("filters").classList.remove("hidden");
+}
+
+// Every word of the query must occur. Ranking: all words in the filename
+// first, then by how many of them start a word there, then by name.
+function searchDocs(q, folder, nameOnly) {
+  var tokens = foldText(q).split(" ").filter(Boolean);
+  if (!tokens.length) return [];
+  var hits = [];
+  for (var i = 0; i < docs.length; i++) {
+    var d = docs[i];
+    if (folder && d.folder !== folder) continue;
+    var hay = nameOnly ? d.kName : d.kAll;
+    var ok = true, inName = 0, starts = 0;
+    var padded = " " + d.kName;
+    for (var t = 0; t < tokens.length; t++) {
+      if (hay.indexOf(tokens[t]) < 0) { ok = false; break; }
+      if (d.kName.indexOf(tokens[t]) >= 0) inName++;
+      if (padded.indexOf(" " + tokens[t]) >= 0) starts++;
+    }
+    if (ok) hits.push({ d: d, s: (inName === tokens.length ? 1000 : 0) + inName * 10 + starts });
+  }
+  hits.sort(function (a, b) {
+    return b.s - a.s || a.d.name.localeCompare(b.d.name);
+  });
+  return hits.map(function (h) { return h.d; });
+}
+
 // ---- Search ----
 
 function runSearch() {
@@ -615,42 +691,9 @@ function runSearch() {
     return;
   }
 
-  var where = ["is_deleted = 0"];
-  var params = {};
-  var like = "%" + escapeLike(q.toLowerCase()) + "%";
-
-  where.push(
-    "(lower(title) LIKE :q ESCAPE '\\' OR" +
-    " lower(authors) LIKE :q ESCAPE '\\' OR" +
-    " lower(filename) LIKE :q ESCAPE '\\' OR" +
-    " lower(coalesce(journal,'')) LIKE :q ESCAPE '\\' OR" +
-    " lower(coalesce(publisher,'')) LIKE :q ESCAPE '\\' OR" +
-    " lower(coalesce(keywords,'')) LIKE :q ESCAPE '\\')"
-  );
-  params[":q"] = like;
-
-  var sql = "SELECT id, drive_id, title, authors, year, folder," +
-    " relpath, size," +
-    " publisher, place, journal, keywords" +
-    " FROM documents" +
-    " WHERE " + where.join(" AND ") +
-    " ORDER BY year DESC NULLS LAST, title COLLATE NOCASE" +
-    " LIMIT 200";
-
-  var rows;
-  try {
-    var stmt = db.prepare(sql);
-    stmt.bind(params);
-    rows = [];
-    while (stmt.step()) rows.push(stmt.getAsObject());
-    stmt.free();
-  } catch (e) {
-    console.error("Search error:", e);
-    setStatus("\uAC80\uC0C9 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uC8FC\uC138\uC694.", false);
-    return;
-  }
-
-  renderResults(rows, q);
+  var folder = folderEl ? folderEl.value : "";
+  var hits = searchDocs(q, folder, false);
+  renderResults(hits.slice(0, RESULT_LIMIT), q, hits.length);
 }
 
 // ---- Body search via external API (search_server.py) ----
@@ -842,36 +885,33 @@ function renderBodyResults(data, q) {
 
 // ---- Render ----
 
-function renderResults(rows, q) {
+function renderResults(rows, q, total) {
   resultsEl.innerHTML = "";
 
   if (!rows.length) {
-    if (mode === "body") {
-      showBodyEmptyState(q);
-    } else {
-      setStatus(
-        q ? "\u201C" + escapeHtml(q) + "\u201D\uC5D0 \uB300\uD55C \uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
-          : "\uACB0\uACFC \uC5C6\uC74C.",
-        false
-      );
-    }
+    setStatus(
+      q ? "\u201C" + escapeHtml(q) + "\u201D\uC5D0 \uB300\uD55C \uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
+        : "\uACB0\uACFC \uC5C6\uC74C.",
+      false
+    );
     return;
   }
 
-  var countText = rows.length >= 200
-    ? "200\uAC74+ (\uC0C1\uC704 200\uAC74 \uD45C\uC2DC)"
-    : "\uAC80\uC0C9 \uACB0\uACFC " + rows.length + "\uAC74";
-  setStatus(countText, false);
+  total = total || rows.length;
+  setStatus(
+    total > rows.length
+      ? "검색 결과 " + total.toLocaleString() + "건 중 상위 " + rows.length + "건 표시 · 단어를 더하면 좁혀집니다"
+      : "검색 결과 " + rows.length + "건",
+    false
+  );
 
   for (var ri = 0; ri < rows.length; ri++) {
     var r = rows[ri];
     var card = document.createElement("article");
     card.className = "card";
 
-    var title = r.title || r.relpath.split("/").pop();
     var sizeMb = r.size ? (r.size / 1e6).toFixed(1) + " MB" : "";
 
-    // Drive link with validation
     var viewUrl = r.drive_id ? driveViewUrl(r.drive_id) : null;
     var linkOpen;
     if (viewUrl) {
@@ -880,25 +920,21 @@ function renderResults(rows, q) {
       linkOpen = '<span class="no-drive">Drive ID \uC5C6\uC74C</span>';
     }
 
-    // Journal / publisher line
-    var journalParts = [r.journal, r.publisher, r.place].filter(Boolean);
-    var journalLine = journalParts.map(escapeHtml).join(" \u00B7 ");
-
-    // Keywords as pills
-    var kwHtml = "";
-    if (r.keywords) {
-      kwHtml = r.keywords.split(";").map(function (k) { return k.trim(); }).filter(Boolean)
-          .map(function (k) { return '<span class="kw-pill">' + escapeHtml(k) + '</span>'; }).join("");
+    // Machine-extracted metadata, shown as a secondary line and labelled as such.
+    var extra = "";
+    if (r.title) {
+      var parts = [r.title, r.authors, r.journal, r.publisher].filter(Boolean);
+      extra = '<div class="card-extracted" title="PDF에서 자동 추출한 정보입니다. 정확하지 않을 수 있습니다.">' +
+        '<span class="card-extracted-label">자동 추출</span> ' + parts.map(escapeHtml).join(" · ") + '</div>';
     }
 
     card.innerHTML =
       '<div class="card-header">' +
-        '<h3 class="card-title">' + escapeHtml(title) + '</h3>' +
-        (r.year ? '<span class="card-year">' + r.year + '</span>' : "") +
+        '<h3 class="card-title">' + escapeHtml(r.name) + '</h3>' +
+        (r.shownYear ? '<span class="card-year">' + r.shownYear + '</span>' : "") +
       '</div>' +
-      (r.authors ? '<div class="card-authors">' + escapeHtml(r.authors) + '</div>' : "") +
-      (journalLine ? '<div class="card-meta"><span class="card-journal">' + journalLine + '</span></div>' : "") +
-      (kwHtml ? '<div class="card-keywords">' + kwHtml + '</div>' : "") +
+      extra +
+      (r.dir ? '<div class="card-path">' + escapeHtml(r.dir.split("/").join(" › ")) + '</div>' : "") +
       '<div class="card-actions">' +
         '<div class="card-buttons">' + linkOpen + '</div>' +
         '<span class="card-size">' + sizeMb + '</span>' +

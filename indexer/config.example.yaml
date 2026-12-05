@@ -21,6 +21,7 @@ exclude_patterns:
   - "*.tmp"
   - "~$*"
   - ".DS_Store"
+  - "._*"          # macOS 리소스 포크 찌꺼기 (PDF가 아님)
   - "*.gdoc"
   - "*.gsheet"
   - "*.gslides"

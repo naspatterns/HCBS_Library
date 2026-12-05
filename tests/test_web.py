@@ -41,3 +41,45 @@ def test_search_api_override_is_limited_to_localhost():
     for bad in ("https://evil.example", "http://127.0.0.1.evil.example",
                 "http://localhost@evil.example", "http://127.0.0.1:8765/x"):
         assert not pattern.match(bad)
+
+
+def _run_js(function_names: list[str], expr: str):
+    """Evaluate `expr` in node with the named top-level functions of app.js."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    js = (WEB / "app.js").read_text(encoding="utf-8")
+    parts = []
+    for name in function_names:
+        m = re.search(rf"^function {name}\(.*?^}}\n", js, re.S | re.M)
+        assert m, f"{name} not found in app.js"
+        parts.append(m.group(0))
+    m = re.search(r"^const YEAR_RE = .*$", js, re.M)
+    parts.insert(0, m.group(0))
+    script = "\n".join(parts) + f"\nconsole.log(JSON.stringify({expr}));"
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_search_key_ignores_latin_diacritics_but_keeps_cjk():
+    """siva must find Śiva; Korean and Japanese text must survive folding."""
+    got = _run_js(["foldText"], """[
+        foldText("Śiva_Nāgārjuna-1990@Mūla.pdf"),
+        foldText("중관사상연구"), foldText("ガンジス 真言"), foldText("ＡＢＣ")]""")
+    assert got == ["siva nagarjuna 1990 mula pdf", "중관사상연구", "ガンジス 真言", "abc"]
+
+
+def test_year_is_taken_from_the_filename_only():
+    """Extracted years are unreliable; show one only if the filename has it."""
+    got = _run_js(["yearFromName"], """[
+        yearFromName("Nomura_野村隆_2003@竜光院", 1963),
+        yearFromName("Vetter_T_1977_1119", 1977),
+        yearFromName("平川著作集第7巻", 1820),
+        yearFromName("20200919_workshop", null)]""")
+    assert got == [2003, 1977, None, None]
