@@ -28,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "indexer"))
 import quality_metrics as qm  # noqa: E402
+from quality_metrics import band_of, engine_class  # noqa: E402,F401
 
 TEXT_ROOT = ROOT / "data" / "ocr_text"
 OUT = ROOT / "data" / "quality" / "text_review"
@@ -38,19 +39,6 @@ SCRIPTS = ("latin", "kana", "deva", "han", "hangul")
 POP_COLS = ["drive_id", "engine", "script", "band", "score", "pages", "chars", "dup_key", "relpath"]
 KEY_COLS = ["serial", "stage", "batch", "drive_id", "engine", "script", "band", "score",
             "pages", "chars", "where_a", "where_b", "relpath"]
-
-
-def engine_class(engine: str) -> str:
-    e = (engine or "").lower()
-    if "vision" in e:
-        return "vision"
-    if "pdfminer" in e:
-        return "pdf"
-    return "tess"
-
-
-def band_of(score: int) -> str:
-    return "lo" if score < 60 else "mid" if score < 80 else "hi"
 
 
 def describe(path_str: str) -> dict:

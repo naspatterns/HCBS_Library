@@ -8,7 +8,7 @@
 "use strict";
 
 const DB_URL = "../data/catalog.sqlite";
-const DB_VERSION = "20261206g"; // bump on each catalog rebuild for cache busting
+const DB_VERSION = "20261206h"; // bump on each catalog rebuild for cache busting
 
 // ---- Body-search API (Step 2/3 of v0.2 search system) ----
 // The body-search backend (server/search_server.py) runs on the admin's Mac

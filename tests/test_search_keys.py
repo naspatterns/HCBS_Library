@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -542,6 +543,51 @@ def test_topic_thresholds():
     assert not broad
     # 전체의 1/4 넘게 붙는 줄은 가려내는 힘이 없으므로 뺀다.
     assert bt.select_topics(rows, groups, 4)[0] == [("school", "Yoga", 60)]
+
+
+def test_topics_can_skip_documents_whose_ocr_is_unreliable(tmp_path, monkeypatch, capsys):
+    bt, groups = _topic_groups()
+    assert bt.low_quality("tess", 70) and bt.low_quality("pdf", 79) and bt.low_quality("pdf", 40)
+    for ok in (("tess", 80), ("tess", 59), ("vision", 70), ("pdf", 80)):
+        assert not bt.low_quality(*ok)
+    rows = [("good", 300, {0: 25}), ("noisy", 300, {0: 40})]
+    assert bt.select_topics(rows, groups, 99, frozenset({"noisy"}))[0] == [("good", "Nāgārjuna", 25)]
+
+    # 전체 훑기: 엔진·점수를 횟수 파일에 적고, --select-only 가 그것만으로 같은 결과를 낸다.
+    text_root = tmp_path / "ocr_text"
+    english = "Nagarjuna explains the doctrine of the middle way in this chapter of the text. " * 40
+    for name, engine, body in (("good", "ocrmypdf-17 / tesseract 5", english),
+                               ("born", "pdfminer-text", english),
+                               ("noisy", "pdfminer-text", "Nagarjuna qx zzk 9%$ ~~ ^^ |||| " * 40),
+                               *((f"other{i}", "vision-macos26", "the doctrine of the school " * 80)
+                                 for i in range(12))):
+        d = text_root / name[:2]
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.txt").write_text(f"# engine: {engine}\n# pages: 4\n#\n{body}", encoding="utf-8")
+    _pages, _body, engine, score = bt.read_sidecar(text_root / "no" / "noisy.txt")
+    assert engine == "pdf" and score < 80
+    engine, score = bt.read_sidecar(text_root / "go" / "good.txt")[2:]
+    assert engine == "tess" and score >= 80
+    monkeypatch.setattr(bt, "TEXT_ROOT", text_root)
+    monkeypatch.setattr(bt, "COUNTS_OUT", tmp_path / "counts.tsv")
+    monkeypatch.setattr(bt, "TOPICS_OUT", tmp_path / "topics.tsv")
+    monkeypatch.setattr(bt, "ROOT", tmp_path)
+    monkeypatch.setattr(bt.search_keys, "load_aliases",
+                        lambda _p: [("인물", ["Nāgārjuna", "龍樹"])])
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["x", "--jobs", "1", *argv])
+        bt.main()
+        return ({line.split("\t")[0] for line in (tmp_path / "topics.tsv").read_text().splitlines()[1:]},
+                capsys.readouterr().out)
+
+    tagged, out = run()                                   # 기본: 품질로 빼지 않는다
+    assert tagged == {"good", "born", "noisy"} and "제외 0건, 태그 대상 15건" in out
+    assert (tmp_path / "counts.tsv").read_text().splitlines()[0].endswith("engine\tscore")
+    tagged, out = run("--quality-filter")
+    assert tagged == {"good", "born"} and "제외 1건, 태그 대상 14건" in out
+    assert run("--select-only", "--quality-filter")[0] == {"good", "born"}
+    assert run("--select-only")[0] == {"good", "born", "noisy"}
 
 
 def test_topics_reach_the_catalog_by_group_number(drive, tmp_path):

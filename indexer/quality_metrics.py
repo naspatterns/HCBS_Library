@@ -394,3 +394,18 @@ def split_sidecar(raw: str) -> Tuple[Dict[str, str], str]:
             body_start = i
             break
     return header, "\n".join(lines[body_start:])
+
+
+def engine_class(engine: str) -> str:
+    """사이드카 머리말의 engine 값 → tess / vision / pdf."""
+    e = (engine or "").lower()
+    if "vision" in e:
+        return "vision"
+    if "pdfminer" in e:
+        return "pdf"
+    return "tess"
+
+
+def band_of(score: int) -> str:
+    """기계 점수대: lo <60 / mid 60~79 / hi ≥80."""
+    return "lo" if score < 60 else "mid" if score < 80 else "hi"
