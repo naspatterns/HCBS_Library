@@ -33,6 +33,28 @@ FAIL = {"dia": "발음부호 손실·치환", "indic": "데바나가리·티벳 
         "noise": "구두점·조판 잡음", "empty": "빈 본문"}
 
 
+def judge(vs: list[dict]) -> dict:
+    """발췌별 판정 줄들 → 문서 판정 (등급·쓰임은 낮은 쪽, 깨진 방식은 합침)."""
+    d = {"grade": max((v["grade"] for v in vs), key=GRADES.index),
+         "fails": {f for v in vs for f in v["fail"].split(",") if f},
+         "unsure": any(v["unsure"] for v in vs)}
+    for use in ("tag", "search", "read"):
+        d[use] = min(YPN[v[use]] for v in vs)
+    return d
+
+
+def rejudged(out: Path) -> list[tuple[dict, dict]]:
+    """가린 채 다시 판정한 문서(X…)와 처음 판정(R…)의 짝."""
+    key = read_tsv(out / "sample_key.tsv")
+    first = {r["drive_id"]: r["serial"] for r in key if r["serial"].startswith("R")}
+    parts = defaultdict(list)
+    for v in read_tsv(out / "verdicts.tsv"):
+        parts[v["serial"]].append(v)
+    return [(judge(parts[first[r["drive_id"]]]), judge(parts[r["serial"]]))
+            for r in key if r["serial"].startswith("X")
+            and r["serial"] in parts and first.get(r["drive_id"]) in parts]
+
+
 def load(out: Path) -> tuple[list[dict], Counter]:
     """→ (판정된 문서들, 층 크기). 문서: 열쇠의 값 + grade, usable 3종, fails, weight."""
     sizes = Counter((r["engine"], r["script"], r["band"]) for r in read_tsv(out / "population.tsv"))
@@ -41,16 +63,8 @@ def load(out: Path) -> tuple[list[dict], Counter]:
     for v in read_tsv(out / "verdicts.tsv"):
         if v["serial"].startswith("R"):
             parts[v["serial"]].append(v)
-    docs = []
-    for serial, vs in sorted(parts.items()):
-        k = key[serial]
-        d = dict(k, score=int(k["score"]),
-                 grade=max((v["grade"] for v in vs), key=GRADES.index),
-                 fails={f for v in vs for f in v["fail"].split(",") if f},
-                 unsure=any(v["unsure"] for v in vs))
-        for use in ("tag", "search", "read"):
-            d[use] = min(YPN[v[use]] for v in vs)
-        docs.append(d)
+    docs = [dict(key[serial], score=int(key[serial]["score"]), **judge(vs))
+            for serial, vs in sorted(parts.items())]
     seen = Counter((d["engine"], d["script"], d["band"]) for d in docs)
     for d in docs:
         s = (d["engine"], d["script"], d["band"])
@@ -155,6 +169,18 @@ def report(out: Path) -> str:
         for f, name in FAIL.items()])
     unsure = sum(1 for d in docs if d["unsure"])
     L += [f"원문 대조 없이는 판단이 불확실하다고 표시한 문서: {unsure}건 (주로 데바나가리).", ""]
+
+    pairs = rejudged(out)
+    if pairs:
+        n = len(pairs)
+        step = [abs(GRADES.index(a["grade"]) - GRADES.index(b["grade"])) for a, b in pairs]
+        L += ["## 다시 판정했을 때의 일치 (번호를 바꿔 가린 채 다시 읽음)", ""]
+        L += table(["항목", f"같은 판정 ({n}건 중)"], [
+            ["등급이 똑같음", sum(1 for x in step if x == 0)],
+            ["등급이 한 칸 이내", sum(1 for x in step if x <= 1)],
+            ["B 이상 여부가 같음", sum(1 for a, b in pairs if (a["grade"] in "AB") == (b["grade"] in "AB"))],
+        ] + [[f"{name} 쓰임이 같음", sum(1 for a, b in pairs if a[u] == b[u])]
+             for name, u in (("읽기", "read"), ("검색", "search"), ("주제 태그", "tag"))])
     return "\n".join(L)
 
 

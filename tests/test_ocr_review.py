@@ -115,3 +115,14 @@ def test_batches_are_blind_and_the_report_weights_by_stratum(tmp_path, monkeypat
     assert abs(p - 6 / 8) < 1e-9 and 0 < err < 1
     text = report.report(out)
     assert "| 전체 | 8 | 6 |" in text and "세로쓰기·단 뒤섞임" in text
+
+    # 가린 재판정: 새 번호(X…)는 추정치에 들어가지 않고, 처음 판정과의 일치만 센다.
+    monkeypatch.setattr(sys, "argv", ["x", "--rejudge", "2", "--out", str(out), "--text-root", str(text_root)])
+    sample.main()
+    again = [r for r in sample.read_tsv(out / "sample_key.tsv") if r["serial"].startswith("X")]
+    assert len(again) == 2 and "## X001-a" in (out / "excerpts" / "batch_X01.md").read_text(encoding="utf-8")
+    with open(out / "verdicts.tsv", "a", encoding="utf-8") as f:
+        f.write("X001\ta\tA\t1\t\ty\ty\ty\t\t\nX002\ta\tD\t4\tempty\tn\tn\tn\t\t\n")
+    assert len(report.load(out)[0]) == 6
+    pairs = report.rejudged(out)
+    assert len(pairs) == 2 and "다시 판정했을 때의 일치" in report.report(out)
