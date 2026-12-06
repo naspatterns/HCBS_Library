@@ -941,7 +941,8 @@ function inDoc(d, forms, nameOnly) {
 // extracted metadata. Among equals, shorter names first, then alphabetical.
 // A document none of whose names match can still be found by its body: the
 // indexer counted how often each alias group occurs in the OCR text and kept
-// the frequent ones (documents.topics). Those rank below every name match.
+// the frequent ones (documents.topics). Those rank below every name match:
+// the fewer terms a document owes to its body, the higher it stands.
 function searchDocs(q, folder, kind, nameOnly, noAlias, noTopic) {
   var pq = parseQuery(q, nameOnly || noAlias);
   var byTopic = new Map();
@@ -953,7 +954,7 @@ function searchDocs(q, folder, kind, nameOnly, noAlias, noTopic) {
     if (folder && d.folder !== folder) continue;
     if (kind && d.kind !== kind) continue;
     if (pq.years && !(d.shownYear >= pq.years[0] && d.shownYear <= pq.years[1])) continue;
-    var ok = true, score = 0, inName = 0, t, told = "";
+    var ok = true, score = 0, inName = 0, t, told = "", byBody = 0;
     var padded = " " + d.kName;
     for (t = 0; t < pq.terms.length && ok; t++) {
       var term = pq.terms[t], ts = 0, named = 0, all = true;
@@ -983,6 +984,7 @@ function searchDocs(q, folder, kind, nameOnly, noAlias, noTopic) {
         }
         if (!tn) { ok = false; break; }
         score += Math.min(tn, 999) / 1000;
+        byBody++;
         told += (told ? ", " : "") + term.label + " " + tn.toLocaleString() + "회";
         continue;
       }
@@ -996,10 +998,12 @@ function searchDocs(q, folder, kind, nameOnly, noAlias, noTopic) {
     for (t = 0; t < pq.folder.length && ok; t++) if (!hasAny(d.kPath, pq.folder[t])) ok = false;
     if (!ok) continue;
     if (pq.terms.length && inName === pq.terms.length) score += 1000;
-    hits.push({ d: d, s: score, told: told, named: pq.terms.length > 0 && inName === pq.terms.length });
+    hits.push({ d: d, s: score, told: told, body: byBody, named: pq.terms.length > 0 && inName === pq.terms.length });
   }
   hits.sort(function (a, b) {
-    return b.s - a.s || a.d.name.length - b.d.name.length || a.d.name.localeCompare(b.d.name);
+    // Every term found in the names or metadata comes before any document
+    // that needed its body for one of them, however well its other terms match.
+    return a.body - b.body || b.s - a.s || a.d.name.length - b.d.name.length || a.d.name.localeCompare(b.d.name);
   });
   // Collapse copies of the same file, keeping the best-ranked one.
   var seen = new Set(), out = [];
@@ -1399,6 +1403,15 @@ function renderMore() {
   if (more) more.remove();
   var end = Math.min(shownCount + PAGE_SIZE, lastHits.length);
   for (var i = shownCount; i < end; i++) {
+    // One line where the name matches end and the body-only matches begin.
+    if (lastTopic.has(lastHits[i]) && (i === 0 || !lastTopic.has(lastHits[i - 1]))) {
+      var rule = document.createElement("div");
+      rule.className = "results-divider";
+      rule.setAttribute("role", "separator");
+      rule.innerHTML = '<span class="results-divider-text">여기부터는 본문에서 자주 언급한 자료 ' +
+        lastTopic.size.toLocaleString() + '건<small>파일 이름에는 없지만 OCR 본문에 자주 나옵니다</small></span>';
+      resultsEl.appendChild(rule);
+    }
     var card = document.createElement("article");
     card.className = "card";
     card.innerHTML = cardHtml(lastHits[i]);

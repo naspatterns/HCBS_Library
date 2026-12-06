@@ -595,6 +595,17 @@ footer {
 
 .card-topic { margin-top: 0.3rem; font-size: 0.82rem; color: var(--color-text-light); }
 
+/* Between the name matches and the documents found only through their body. */
+.results-divider {
+  display: flex; align-items: center; gap: 0.75rem;
+  margin: 1rem 0 0.5rem; color: var(--color-text-light);
+}
+.results-divider::before, .results-divider::after {
+  content: ""; flex: 1; border-top: 1px solid var(--color-input-border);
+}
+.results-divider-text { font-size: 0.88rem; font-weight: 600; text-align: center; }
+.results-divider-text small { display: block; font-size: 0.76rem; font-weight: 400; }
+
 /* ----- Alias note, verified metadata ----- */
 .alias-note {
   margin: -0.2rem 0 0.8rem;
