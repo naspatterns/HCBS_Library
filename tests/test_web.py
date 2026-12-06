@@ -102,3 +102,20 @@ def test_database_memory_is_released_after_indexing():
     rest = js.replace(load, "")
     used = re.findall(r"^(?:async )?function (\w+)\([^)]*\) \{(?:(?!^}\n).)*?\bdb\.(?:exec|prepare)", rest, re.S | re.M)
     assert set(used) <= {"buildDocIndex", "loadAliases"}
+
+
+def test_published_catalog_has_no_body_text_or_local_paths():
+    """data/catalog.sqlite 는 그대로 공개된다."""
+    import sqlite3
+
+    db = WEB.parent / "data" / "catalog.sqlite"
+    if not db.exists():
+        import pytest
+        pytest.skip("catalog not built")
+    con = sqlite3.connect(str(db))
+    try:
+        assert con.execute("SELECT count(*) FROM documents WHERE length(coalesce(body, '')) > 0 "
+                           "OR length(coalesce(body_lower, '')) > 0").fetchone()[0] == 0
+        assert con.execute("SELECT count(*) FROM documents WHERE coalesce(path, '') <> ''").fetchone()[0] == 0
+    finally:
+        con.close()

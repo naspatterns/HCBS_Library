@@ -636,3 +636,10 @@ def test_body_mentions_are_found_below_name_matches():
     assert got[4][2] == ["용수 132회, 月称 40회"]
     assert got[5][0] == ["Emptiness and logic"] and got[5][2] == ["용수 132회"]
     assert got[6][0] == ["A history of alchemy"] and got[6][2] == []
+
+
+def test_alias_lines_sharing_a_first_spelling_are_reported():
+    import search_keys
+    aliases = [("인물", ["용수", "Nāgārjuna"]), ("문헌", ["중론", "中論"]), ("인물", ["용수", "龍樹"])]
+    assert search_keys.duplicate_heads(aliases) == ["용수"]
+    assert search_keys.duplicate_heads(aliases[:2]) == []

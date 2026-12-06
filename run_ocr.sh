@@ -17,7 +17,7 @@ LOG="$PROJECT_DIR/data/ocr_agent.console.log"
 VENV="$PROJECT_DIR/.venv/bin/activate"
 
 # 부팅 직후 Google Drive for Desktop이 마운트될 때까지 대기 (최대 5분)
-# 심볼릭 링크(/Users/jibak/HCBS_Library)가 유효한지 확인하는 것으로 대체
+# 프로젝트 폴더가 유효한지 확인하는 것으로 대체
 WAIT=0
 until [ -f "$PROJECT_DIR/indexer/ocr_agent.py" ] || [ "$WAIT" -ge 300 ]; do
     sleep 10

@@ -9,7 +9,6 @@
   --color-accent-fill-hover: #1a2c6b;
   --color-on-accent: #fff;
   --color-primary: #0c1a4b;
-  --color-primary-hover: #1a2c6b;
   --color-text: #1a1a1a;
   --color-text-muted: #444;
   --color-text-light: #666;
@@ -55,7 +54,6 @@
   --color-accent-fill-hover: #3850a8;
   --color-on-accent: #fff;
   --color-primary: #a9b8f5;
-  --color-primary-hover: #c3cefa;
   --color-text: #e5e5e5;
   --color-text-muted: #aaa;
   --color-text-light: #999;
@@ -392,22 +390,6 @@ main { max-width: var(--page-width); margin: 0 auto; padding: var(--space-5); }
   color: var(--color-text-muted);
   font-style: italic;
   flex: 1;
-}
-
-/* Keywords */
-.card-keywords {
-  margin-top: 0.3rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-}
-.kw-pill {
-  display: inline-block;
-  font-size: var(--fs-xs);
-  background: var(--color-pill-bg);
-  color: var(--color-pill-text);
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--radius-pill);
 }
 
 /* Snippet (body search) */

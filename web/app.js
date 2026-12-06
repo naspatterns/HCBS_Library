@@ -294,10 +294,6 @@ function driveViewUrl(id) {
   return "https://drive.google.com/file/d/" + id + "/view";
 }
 
-function escapeLike(s) {
-  return s.replace(/[\\%_]/g, function (c) { return "\\" + c; });
-}
-
 // ---- DB loading with progress & retry ----
 
 async function fetchWithProgress(url, maxRetries) {
@@ -493,7 +489,6 @@ const AC_FIELDS = [
 
 const AC_LIMIT = 8;
 const AC_MIN_CHARS = 2;
-const AC_DEBOUNCE = 150;
 
 function runAutocomplete() {
   var q = qEl.value.trim();

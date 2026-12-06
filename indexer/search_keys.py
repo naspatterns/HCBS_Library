@@ -279,6 +279,17 @@ def load_aliases(path) -> list[tuple[str, list[str]]]:
     return out
 
 
+def duplicate_heads(aliases) -> list[str]:
+    """First spellings shared by two lines. Topic tags name a line by its first
+    spelling (data/doc_topics.tsv), so only the later line would get them."""
+    seen, dup = set(), []
+    for _kind, forms in aliases:
+        if forms[0] in seen and forms[0] not in dup:
+            dup.append(forms[0])
+        seen.add(forms[0])
+    return dup
+
+
 def alias_hidden_forms(forms: list[str]) -> list[str]:
     """한자 표기의 두음법칙 독음(龍樹 → 용수) 가운데 줄에 없는 것.
     화면에는 안 보이지만 한글로 친 검색어를 같은 줄로 이어 준다."""

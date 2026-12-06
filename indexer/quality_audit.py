@@ -71,9 +71,7 @@ def score_one(path: str) -> dict:
     pages = int(header.get("pages") or 0)
 
     m = compute_metrics(body, pages=pages)
-    category, route = classify(m, relpath=relpath,
-                               status=header.get("status", ""),
-                               lang_detected=header.get("lang_detected", ""))
+    category, route = classify(m, relpath=relpath)
     score = quality_score(m)
 
     row = {

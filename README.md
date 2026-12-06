@@ -2,13 +2,13 @@
 
 호남불교문화연구소(HCBS) 공동 자료 검색 시스템.
 
-Google Drive에 보관된 PDF 자료(현재 1TB+ 규모)를 다운로드 없이 메타데이터·전문(全文) 인덱싱하여, GitHub Pages 위의 정적 웹사이트에서 검색하고 Drive에서 바로 열거나 다운로드할 수 있게 한다.
+Google Drive에 보관된 자료(현재 1TB+ 규모; PDF와 DjVu·EPUB·한글·압축 파일 등 `file_extensions`에 적은 14가지 형식)를 다운로드 없이 메타데이터·전문(全文) 인덱싱하여, GitHub Pages 위의 정적 웹사이트에서 검색하고 Drive에서 바로 열거나 다운로드할 수 있게 한다.
 
 ## 핵심 원칙
 
 1. **파일은 절대 복제하지 않는다.** 인덱서는 Drive for Desktop의 스트리밍 마운트를 그대로 읽어 메타데이터와 본문 텍스트만 추출한다. 1TB가 GitHub에 올라가는 일은 없다.
 2. **검색 결과는 Drive 링크로 연결된다.** 각 결과 카드의 [Drive에서 열기] 버튼은 `https://drive.google.com/file/d/{ID}/view` 형식의 정상 Drive URL이다. 권한 관리는 Drive에 위임 — 폴더 공유 권한이 있는 사람만 열 수 있다.
-3. **검색은 두 가지다.** 메타데이터 검색(제목·저자·폴더)은 정적 사이트에서 sql.js로 `catalog.sqlite`를 직접 쿼리하며 로그인이 필요 없다. 본문 검색은 관리자 Mac의 검색 서버(`server/search_server.py`, SQLite FTS5)가 처리하고, **Drive 도서관 폴더를 공유받은 Google 계정으로 로그인한 사람만** 쓸 수 있다 → [deploy/README.md](deploy/README.md), 설계는 [SEARCH_DESIGN.md](SEARCH_DESIGN.md).
+3. **검색은 두 가지다.** 메타데이터 검색(제목·저자·폴더, 그리고 본문 기반 주제 태그)은 정적 사이트에서 sql.js로 `catalog.sqlite`를 직접 쿼리하며 로그인이 필요 없다. 본문 검색은 **아직 열지 않았다**(화면에 "준비 중"; OCR 품질을 개선한 뒤 연다). 열면 관리자 Mac의 검색 서버(`server/search_server.py`, SQLite FTS5)가 처리하고, **Drive 도서관 폴더를 공유받은 Google 계정으로 로그인한 사람만** 쓸 수 있다 → [deploy/README.md](deploy/README.md), 설계는 [SEARCH_DESIGN.md](SEARCH_DESIGN.md).
 4. **증분 인덱싱.** 관리자가 명령 한 번으로 변경된 파일만 재처리한다.
 
 ## 디렉토리 구조
@@ -118,27 +118,42 @@ python indexer/build_search.py                # 4. 본문 검색 인덱스 갱�
 
 ### 변경사항 게시 (GitHub Pages 배포)
 
-```bash
-# web/app.js 의 DB_VERSION 을 오늘 날짜로 바꾸고 (브라우저 캐시 갱신),
-# app.js 가 바뀌었으니 web/index.html 의 integrity 해시도 갱신:
-#   openssl dgst -sha384 -binary web/app.js | openssl base64 -A
-git add data/catalog.sqlite web/app.js web/index.html
-git commit -m "reindex: $(date +%Y-%m-%d)"
-git push
-```
+1. 카탈로그를 다시 만들었으면 `web/app.js`의 `DB_VERSION`을 올린다(브라우저가 새 카탈로그를 받게 한다).
+2. `web/style.css`를 고쳤으면 `web/index.html`의 `style.css?v=…`를 올린다.
+3. `web/app.js`가 바뀌었으면 `web/index.html`의 integrity 해시를 갱신한다:
 
-GitHub Pages가 자동으로 새 catalog를 배포한다. 해시가 맞는지는 `python -m pytest tests/test_web.py`로 확인할 수 있다.
+   ```bash
+   openssl dgst -sha384 -binary web/app.js | openssl base64 -A
+   ```
+
+4. 확인한다. 테스트는 해시, 그리고 공개 카탈로그에 본문·로컬 경로가 없는지를 본다. 성능 점검은 예산과 결과 정렬 순서를 본다.
+
+   ```bash
+   python -m pytest tests
+   ```
+
+   ```bash
+   node --expose-gc tools/perf_check.mjs
+   ```
+
+5. 올린다. 주제 태그를 다시 만들었으면 `data/doc_topics.tsv`도 함께.
+
+   ```bash
+   git add data/catalog.sqlite data/doc_topics.tsv web/
+   ```
+
+공개 카탈로그는 반드시 `build_index.py --no-body`로 만든다: 본문과 로컬 경로를 처음부터 쓰지 않는다. `--derived-only`와 전체 색인 모두 `--dry-run`을 붙이면 아무것도 바꾸지 않고 바뀔 내용만 보여 준다. 색인이 끝나면 카탈로그는 `-wal` 없이 한 파일로 닫힌다. `main`에 올리면 GitHub Pages가 자동으로 배포한다.
 
 ## 사용자 사용법
 
 1. GitHub Pages URL에 접속한다.
-2. **메타데이터 검색** 탭: 제목/저자/파일명으로 검색, 폴더로 필터링 (로그인 불필요).
-3. **본문 검색** 탭: Drive 도서관 폴더를 공유받은 Google 계정으로 로그인하면 OCR 본문 전체를 검색한다 (한국어/일본어/영문/산스크리트).
+2. **메타데이터 검색** 탭: 제목/저자/파일명으로 검색, 폴더·형식으로 필터링 (로그인 불필요).
+3. **본문 검색** 탭: 준비 중. 열리면 Drive 도서관 폴더를 공유받은 Google 계정으로 로그인해 OCR 본문 전체를 검색한다.
 4. [Drive에서 열기]를 누르면 본인 Google 계정으로 Drive 뷰어가 열리고 거기서 내려받을 수 있다 (해당 폴더에 공유 권한이 있어야 함).
 
 ## 배포 (GitHub Pages)
 
-1. 이 디렉토리를 GitHub repo에 push한다 (권장: **private**, 메타데이터에 미공개 자료 정보가 들어있을 수 있음).
+1. 이 디렉토리를 GitHub repo에 push한다. 지금 저장소는 **public**이다: 카탈로그의 파일 이름·폴더 이름은 누구나 볼 수 있고, 파일 자체는 Drive 공유 권한이 있어야 열린다. 개인 경로·계정 이름을 커밋하지 않는다.
 2. GitHub repo → Settings → Pages → Source: Deploy from a branch, Branch: `main`, Folder: `/web`
 3. 단, `data/catalog.sqlite`는 `web/`의 상위 디렉토리에 있으므로 Pages 루트를 `/` (root)로 설정하고, `web/index.html`을 기본 페이지로 안내하거나, 또는 다음 한 줄짜리 redirect `index.html`을 repo 루트에 두면 된다:
 
@@ -146,7 +161,7 @@ GitHub Pages가 자동으로 새 catalog를 배포한다. 해시가 맞는지는
    <!doctype html><meta http-equiv="refresh" content="0; url=web/">
    ```
 
-4. private repo에서 Pages를 쓰려면 GitHub Pro 이상이 필요하다. 무료 계정이라면 public repo로 두되, 본문에 민감 정보가 있는 PDF는 인덱싱 대상에서 제외할 것.
+4. 이름만으로도 공개하면 안 되는 자료는 `exclude_patterns`로 색인 대상에서 뺀다. (private repo에서 Pages를 쓰려면 GitHub Pro 이상이 필요하다.)
 
 ## OCR 에이전트 (Phase 2)
 
@@ -216,12 +231,12 @@ git add data/catalog.sqlite && git commit -m "reindex" && git push
 
 - **재시작 안전**: sidecar 존재 = "이 파일은 끝났다". `Ctrl+C`나 시스템 재부팅 후 그냥 다시 실행하면 된다.
 - **Google Books 스캔본**: 본문에 희미한 워터마크 텍스트가 박혀 있어 `--skip-text`로는 OCR이 우회되는 경우가 있다. 에이전트는 pdfminer probe로 임계값 이하 텍스트가 감지되면 자동으로 `--force-ocr`로 전환한다.
-- **속도**: 단순 스캔본 기준 1MB당 약 1~5분 (Tesseract + Drive 스트리밍). 24시간 가동 시 하루 ~수백 파일 처리 가능. 22,871개 PDF 전체 OCR은 수 주 단위.
-- **Crossref 보강**: 추출된 제목이 충분히 길면 (`crossref_min_title_chars` 이상) Crossref API로 메타데이터를 자동 보강한다. 실패해도 OCR 결과는 유지된다.
+- **속도**: 단순 스캔본 기준 1MB당 약 1~5분 (Tesseract + Drive 스트리밍). 24시간 가동 시 하루 ~수백 파일 처리 가능. PDF 전체 OCR은 수 주 단위.
+- **Crossref 보강**: `crossref_enabled`이면 추출된 제목으로 Crossref API를 조회해 메타데이터를 자동 보강한다. 실패해도 OCR 결과는 유지된다.
 
 ## 알려진 제약과 향후 확장
 
-- **`max_extract_mb` 초과 파일**: 본문 검색 안 됨. 카탈로그·다운로드는 정상. (OCR 에이전트가 처리하면 sidecar 통해 본문 들어옴.)
+- **사이드카가 없는 파일**(OCR 전이거나 PDF가 아닌 형식): 파일 이름·폴더로만 찾을 수 있고 주제 태그가 없다.
 - **`catalog.sqlite` 크기**: 자료가 늘면 수십~수백 MB가 될 수 있다. 100MB 넘으면 Git LFS 또는 GitHub Releases에 별도 업로드하고 fetch URL을 바꾸는 것을 권장.
 - **태그/주석 UI**: 현재는 읽기 전용. 사용자 태그가 필요하면 PR 기반(JSON 패치 다운로드 → repo PR) 또는 GitHub Discussions 연동으로 확장 가능.
 - **본문 검색 가용성**: 검색 서버가 관리자 Mac에서 돌므로 Mac이 꺼지거나 잠들면 본문 검색만 멈춘다 (메타데이터 검색은 계속 된다).

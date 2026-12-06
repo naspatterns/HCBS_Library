@@ -203,7 +203,7 @@ cloudflared tunnel route dns hcbs-library search.haMsa.example.com
 
 # 설정 파일: ~/.cloudflared/config.yml
 tunnel: hcbs-library
-credentials-file: /Users/jibak/.cloudflared/<tunnel-id>.json
+credentials-file: /Users/<you>/.cloudflared/<tunnel-id>.json
 ingress:
   - hostname: search.haMsa.example.com
     service: http://localhost:8000
@@ -231,7 +231,7 @@ cloudflared tunnel run hcbs-library
     <string>com.hcbs.search</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/jibak/.../venv/bin/python</string>
+        <string>/Users/<you>/.../venv/bin/python</string>
         <string>-m</string>
         <string>uvicorn</string>
         <string>search_server:app</string>

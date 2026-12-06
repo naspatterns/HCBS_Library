@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
-import multiprocessing as mp
 import os
 import re
 import sqlite3
@@ -33,112 +32,10 @@ from typing import Iterator, Optional
 import yaml
 from tqdm import tqdm
 
+import shutil
+import tempfile
+
 import search_keys
-
-# ---- PDF extraction (pdfminer primary, pypdf fallback) ----------------------
-
-def _extract_worker(path_str: str, max_chars: int, q: "mp.Queue") -> None:
-    """Run inside a child process so we can enforce a hard timeout."""
-    text = ""
-    meta: dict = {}
-    try:
-        from pdfminer.high_level import extract_text
-        text = extract_text(path_str) or ""
-    except Exception:
-        try:
-            from pypdf import PdfReader
-            reader = PdfReader(path_str)
-            parts = []
-            for page in reader.pages:
-                try:
-                    parts.append(page.extract_text() or "")
-                except Exception:
-                    continue
-            text = "\n".join(parts)
-            if reader.metadata:
-                meta = {
-                    k.lstrip("/"): str(v)
-                    for k, v in reader.metadata.items()
-                    if v is not None
-                }
-        except Exception as e:
-            q.put(("", {"_error": str(e)}))
-            return
-    if not meta:
-        try:
-            from pypdf import PdfReader
-            reader = PdfReader(path_str)
-            if reader.metadata:
-                meta = {
-                    k.lstrip("/"): str(v)
-                    for k, v in reader.metadata.items()
-                    if v is not None
-                }
-        except Exception:
-            pass
-    if len(text) > max_chars:
-        text = text[:max_chars]
-    q.put((text, meta))
-
-
-def extract_pdf_text(path: Path, max_chars: int, timeout: int) -> tuple[str, dict]:
-    """Return (body_text, embedded_metadata). Hard timeout via subprocess."""
-    ctx = mp.get_context("spawn")
-    q: mp.Queue = ctx.Queue()
-    proc = ctx.Process(target=_extract_worker, args=(str(path), max_chars, q))
-    proc.start()
-    proc.join(timeout)
-    if proc.is_alive():
-        proc.terminate()
-        proc.join(5)
-        if proc.is_alive():
-            proc.kill()
-            proc.join(2)
-        return "", {"_error": f"timeout after {timeout}s"}
-    try:
-        return q.get_nowait()
-    except Exception:
-        return "", {"_error": "no result"}
-
-
-# ---- Metadata heuristics ----------------------------------------------------
-
-YEAR_RE = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
-
-
-def guess_metadata(filename: str, body: str, embedded: dict) -> dict:
-    """Best-effort title/authors/year extraction."""
-    title = embedded.get("Title") or ""
-    authors = embedded.get("Author") or ""
-    year = None
-
-    if not title:
-        # First non-empty line of body, truncated
-        for line in (body or "").splitlines():
-            line = line.strip()
-            if len(line) >= 8 and not line.isdigit():
-                title = line[:200]
-                break
-    if not title:
-        title = Path(filename).stem
-
-    # Year: embedded CreationDate or first 4-digit year in filename or first page
-    create = embedded.get("CreationDate", "") or embedded.get("ModDate", "")
-    m = YEAR_RE.search(create) or YEAR_RE.search(filename) or YEAR_RE.search(
-        (body or "")[:2000]
-    )
-    if m:
-        try:
-            year = int(m.group(1))
-        except ValueError:
-            year = None
-
-    return {
-        "title": title.strip(),
-        "authors": authors.strip(),
-        "year": year,
-    }
-
 
 # ---- Drive file ID extraction ----------------------------------------------
 
@@ -235,6 +132,33 @@ CREATE TABLE IF NOT EXISTS build_log (
     duration_sec REAL
 );
 """
+
+
+def _topic_docs(db_path: Path) -> int:
+    """How many live documents carry body topic tags now (0 for an older catalog).
+    Not opened read-only: a catalog left in WAL mode cannot be read that way
+    once its -shm file is gone."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return conn.execute("SELECT COUNT(*) FROM documents WHERE is_deleted = 0 "
+                            "AND topics IS NOT NULL").fetchone()[0]
+    except sqlite3.OperationalError:
+        return 0
+    finally:
+        conn.close()
+
+
+def close_db(conn: sqlite3.Connection) -> None:
+    """Leave one complete file behind. In WAL mode the newest pages can sit in
+    `-wal`, which git ignores: a killed run followed by `git add` would then
+    publish a stale catalog."""
+    try:
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.execute("PRAGMA journal_mode=DELETE")
+    except sqlite3.OperationalError:
+        pass
+    conn.close()
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -532,7 +456,7 @@ def iter_bundle_folders(cfg: dict) -> Iterator[tuple[FileJob, int, str, str]]:
 
 def upsert_bundle_folder(conn: sqlite3.Connection, key: str, drive_id: str | None,
                          job: FileJob, images: int, kind: str = "image-folder",
-                         inner: str = "") -> None:
+                         inner: str = "", public: bool = False) -> None:
     conn.execute(
         """
         INSERT INTO documents
@@ -549,7 +473,7 @@ def upsert_bundle_folder(conn: sqlite3.Connection, key: str, drive_id: str | Non
             kind=excluded.kind, item_count=excluded.item_count,
             keywords=excluded.keywords
         """,
-        (key, drive_id, str(job.path), _nfc(job.path.name), _nfc(job.folder),
+        (key, drive_id, "" if public else str(job.path), _nfc(job.path.name), _nfc(job.folder),
          _nfc(job.relpath), _nfc(job.path.name), images, job.mtime,
          int(time.time()), kind, images, _nfc(inner)),
     )
@@ -647,8 +571,12 @@ def refresh_derived(conn: sqlite3.Connection,
         [(",".join(v), d) for d, v in by_doc.items() if d in live])
     tagged = sum(1 for d in by_doc if d in live)
     if stale:
-        print(f"[warn] doc_topics.tsv: 별칭 사전에 없는 주제 {stale}줄 "
-              "(build_topics.py --select-only 로 다시 만들 것)", file=sys.stderr)
+        print(f"[warn] doc_topics.tsv: 별칭 사전에 없는 주제 {stale}줄 — 줄의 첫 표기가 바뀌었거나 "
+              "줄이 없어졌다. build_topics.py 로 전체를 다시 훑을 것 (--select-only 로는 안 돌아온다)",
+              file=sys.stderr)
+    for head in search_keys.duplicate_heads(aliases):
+        print(f"[warn] aliases.tsv: 첫 표기 '{head}' 가 두 줄에 있다 — 주제 태그는 뒤의 줄에만 붙는다",
+              file=sys.stderr)
 
     table = search_keys._hanja_table()
     conn.execute("DELETE FROM hanja_readings")
@@ -682,9 +610,13 @@ def upsert_document(
     job: FileJob,
     meta: dict,
     body: str,
+    public: bool = False,
 ) -> None:
+    """public (--no-body): the catalog is published as it is, so the body and
+    the local path never reach it — not even for the length of a run, which may
+    be interrupted before the final clean-up."""
     now = int(time.time())
-    body = body or ""
+    body = "" if public else (body or "")
     body_lower = body.lower()
     conn.execute(
         """
@@ -717,7 +649,7 @@ def upsert_document(
         (
             key,
             drive_id,
-            str(job.path),
+            "" if public else str(job.path),
             _nfc(job.path.name),
             _nfc(job.folder),
             _nfc(job.relpath),
@@ -737,14 +669,15 @@ def upsert_document(
     )
 
 
-def update_location(conn: sqlite3.Connection, key: str, job: FileJob) -> None:
+def update_location(conn: sqlite3.Connection, key: str, job: FileJob,
+                    public: bool = False) -> None:
     """Moved/renamed file whose content is unchanged: refresh only the path
     columns, keeping title/authors/body as they are."""
     conn.execute(
         "UPDATE documents SET path = ?, filename = ?, folder = ?, relpath = ?, "
         "indexed_at = ? WHERE id = ?",
         (
-            str(job.path),
+            "" if public else str(job.path),
             _nfc(job.path.name),
             _nfc(job.folder),
             _nfc(job.relpath),
@@ -834,7 +767,14 @@ def main(argv: list[str] | None = None) -> int:
         if not db_path.exists():
             print(f"[abort] {db_path} 가 없습니다.", file=sys.stderr)
             return 1
-        conn = open_db(db_path)
+        work = db_path
+        if args.dry_run:
+            # Rehearse on a copy: opening the catalog may itself migrate it.
+            tmp_dir = tempfile.mkdtemp(prefix="hcbs-derived-")
+            work = Path(tmp_dir) / "catalog.sqlite"
+            shutil.copyfile(db_path, work)
+        before = _topic_docs(work)
+        conn = open_db(work)
         info = refresh_derived(conn)
         public = conn.execute("SELECT 1 FROM documents WHERE length(coalesce(body, '')) > 0 "
                               "LIMIT 1").fetchone() is None
@@ -842,7 +782,12 @@ def main(argv: list[str] | None = None) -> int:
             conn.execute("UPDATE documents SET path = '' WHERE path <> ''")
             conn.commit()
         conn.execute("VACUUM")
-        conn.close()
+        close_db(conn)
+        info["topic_docs_before"] = before
+        info["size_bytes"] = work.stat().st_size
+        if args.dry_run:
+            info = {"dry_run": True, "size_bytes_before": db_path.stat().st_size, **info}
+            shutil.rmtree(tmp_dir, ignore_errors=True)
         print(json.dumps({"db": str(db_path), **info}, indent=2, ensure_ascii=False))
         return 0
 
@@ -955,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
         if unchanged:
             # Same content, new location: cheap path-only update.
             try:
-                update_location(conn, key, job)
+                update_location(conn, key, job, args.no_body)
             except Exception as e:
                 stats["errors"] += 1
                 print(f"[error] {job.path}: {e}", file=sys.stderr)
@@ -1002,7 +947,7 @@ def main(argv: list[str] | None = None) -> int:
                         pass
                 body = ""
 
-            upsert_document(conn, key, drive_id, job, meta, body)
+            upsert_document(conn, key, drive_id, job, meta, body, args.no_body)
             if prev is None:
                 stats["new"] += 1
             else:
@@ -1041,7 +986,7 @@ def main(argv: list[str] | None = None) -> int:
             stat_key = "image_folders" if bkind == "image-folder" else "media_folders"
             stats[stat_key] = stats.get(stat_key, 0) + 1
             if not args.dry_run:
-                upsert_bundle_folder(conn, key, drive_id, job, images, bkind, inner)
+                upsert_bundle_folder(conn, key, drive_id, job, images, bkind, inner, args.no_body)
 
     # Soft-delete anything we didn't see (skip when --limit, since we
     # only walked a partial subset and "missing" doesn't mean deleted).
@@ -1057,8 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = EXIT_MASS_DELETE
             stats["missing_not_deleted"] = len(missing)
             print(f"[abort] 카탈로그 활성 문서 {active:,}건 중 {len(missing):,}건이 "
-                  f"보이지 않습니다 (허용 한도 {threshold:,}건). 삭제 표시를 하지 "
-                  "않았습니다. include_folders가 맞는지, 파일이 재업로드되어 "
+                  f"보이지 않습니다 (허용 한도 {threshold:,}건). 삭제 표시만 "
+                  "보류했습니다 — 새 문서·바뀐 문서는 반영됩니다. include_folders가 맞는지, 파일이 재업로드되어 "
                   "Drive ID가 바뀐 것은 아닌지 확인하세요. "
                   "(의도한 경우 --allow-mass-delete)", file=sys.stderr)
         elif args.dry_run:
@@ -1072,7 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
     stats["deleted"] = deleted
 
     if args.dry_run:
-        conn.close()
+        close_db(conn)
         plan_path = (Path(args.plan_out) if args.plan_out
                      else repo_root / "data" / "reindex_plan.tsv")
         write_plan(plan_path, plan_rows)
@@ -1117,7 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
     except sqlite3.OperationalError:
         pass
 
-    conn.close()
+    close_db(conn)
 
     summary = {
         "db": str(db_path),

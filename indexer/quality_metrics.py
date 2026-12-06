@@ -207,8 +207,7 @@ def quality_score(m: Dict) -> int:
 # 카테고리: OK / FIXABLE_POSTPROC / REOCR_NEEDED / REVIEW
 # 라우트:   vision (ja/zh/ko/en/de 세로·가로 전부) / tess_san / tess_bod / probe
 
-def classify(m: Dict, relpath: str = "", status: str = "",
-             lang_detected: str = "") -> Tuple[str, str]:
+def classify(m: Dict, relpath: str = "") -> Tuple[str, str]:
     """지표 → (category, route). 감사 가능한 규칙 트리."""
     prior = path_prior(relpath)
 

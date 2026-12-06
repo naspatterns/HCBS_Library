@@ -52,7 +52,11 @@ const run = new Function("SQL", "file", "QUERIES", `
       n = searchDocs(q, "", "", false).length;
       best = Math.min(best, performance.now() - t);
     }
-    return { q, n, ms: best };
+    // 화면은 본문 언급 자료가 처음 나오는 곳에 구분선을 한 번 긋는다: 그 뒤에 이름으로 찾은 자료가 오면 안 된다.
+    const hits = searchDocs(q, "", "", false);
+    let topic = false, mixed = false;
+    for (const d of hits) { if (lastTopic.has(d)) topic = true; else if (topic) mixed = true; }
+    return { q, n, ms: best, byTopic: lastTopic.size, mixed };
   });
   return { buildMs, queries, docs: docs.length, keep: docs };
 `);
@@ -69,12 +73,13 @@ const worst = out.queries.reduce((a, b) => (b.ms > a.ms ? b : a));
 console.log(`카탈로그  ${rawMB.toFixed(1)} MB (gzip ${gzipMB.toFixed(2)} MB), 문서 ${out.docs.toLocaleString()}건`);
 console.log(`색인 생성 ${out.buildMs.toFixed(0)} ms`);
 console.log(`색인 메모리 ${global.gc ? heapMB.toFixed(0) + " MB" : "(node --expose-gc 로 실행하면 측정)"}`);
-for (const r of out.queries) console.log(`  ${r.ms.toFixed(1).padStart(6)} ms  ${String(r.n).padStart(6)}건  ${r.q}`);
+for (const r of out.queries) console.log(`  ${r.ms.toFixed(1).padStart(6)} ms  ${String(r.n).padStart(6)}건 (본문 언급 ${String(r.byTopic).padStart(5)})  ${r.q}`);
 
 const over = [];
 if (gzipMB > BUDGET.gzipMB) over.push(`내려받기 ${gzipMB.toFixed(2)} MB > ${BUDGET.gzipMB}`);
 if (out.buildMs > BUDGET.buildMs) over.push(`색인 생성 ${out.buildMs.toFixed(0)} ms > ${BUDGET.buildMs}`);
 if (worst.ms > BUDGET.queryMs) over.push(`검색 "${worst.q}" ${worst.ms.toFixed(0)} ms > ${BUDGET.queryMs}`);
 if (global.gc && heapMB > BUDGET.heapMB) over.push(`색인 메모리 ${heapMB.toFixed(0)} MB > ${BUDGET.heapMB}`);
+for (const r of out.queries) if (r.mixed) over.push(`검색 "${r.q}": 본문 언급 자료 뒤에 이름으로 찾은 자료가 있다`);
 if (over.length) { console.error("예산 초과: " + over.join("; ")); process.exit(1); }
-console.log("예산 안");
+console.log("예산 안, 정렬 순서 맞음");

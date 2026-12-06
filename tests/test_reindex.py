@@ -1,9 +1,11 @@
 """build_index.py: folder reorganisation, safety guards, dry-run."""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import build_index
+import pytest
 from conftest import file_hash
 
 
@@ -242,3 +244,72 @@ def test_library_root_and_explicit_folders_combine(drive):
     assert drive.index() == 0
     assert {r["folder"] for r in drive.rows().values()} == {"A", "Elsewhere/Extra"}
     assert len(drive.rows()) == 2
+
+
+def _fake_sidecars(monkeypatch):
+    monkeypatch.setattr(build_index, "read_sidecar", lambda root, drive_id, max_body: {
+        "title": "T", "authors": "A", "year": 1999, "body": "본문은 공개하지 않는다 " * 50})
+
+
+def test_public_catalog_never_holds_body_or_local_path_even_when_interrupted(drive, monkeypatch):
+    """--no-body 는 끝에서 지우는 것이 아니라 처음부터 쓰지 않는다: 중간에 끊겨도 남는 것이 없다."""
+    _populate(drive)
+    _fake_sidecars(monkeypatch)
+
+    def boom(conn, *a, **k):
+        raise RuntimeError("끊김")
+    monkeypatch.setattr(build_index, "refresh_derived", boom)      # 끝의 일괄 지우기 직전
+    with pytest.raises(RuntimeError):
+        drive.index("--no-body")
+    rows = drive.rows()
+    assert len(rows) == 60
+    assert all(not r["body"] and not r["body_lower"] and not r["path"] for r in rows.values())
+    assert all(r["title"] == "T" and r["relpath"] for r in rows.values())
+
+    # 자리만 옮긴 문서도 경로를 쓰지 않는다.
+    monkeypatch.undo()
+    monkeypatch.setattr(build_index, "get_drive_file_id", lambda path: f"id{path.stat().st_ino}")
+    _fake_sidecars(monkeypatch)
+    (drive.root / "LibA" / "sub1").rename(drive.root / "LibA" / "elsewhere")
+    assert drive.index("--no-body") == 0
+    assert all(not r["body"] and not r["path"] for r in drive.rows().values())
+
+
+def test_working_catalog_still_keeps_body_and_path(drive, monkeypatch):
+    _populate(drive)
+    _fake_sidecars(monkeypatch)
+    assert drive.index() == 0
+    assert all(r["body"] and r["path"].startswith(str(drive.root)) for r in drive.rows().values())
+
+
+def test_catalog_is_left_as_one_complete_file(drive):
+    """WAL 로 남기면 최신 내용이 git 이 무시하는 -wal 에만 있을 수 있다."""
+    _populate(drive)
+    assert drive.index("--no-body") == 0
+    con = sqlite3.connect(str(drive.db))
+    assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    con.close()
+    assert not drive.db.with_name(drive.db.name + "-wal").exists()
+    assert drive.index("--dry-run") == 0
+    assert not drive.db.with_name(drive.db.name + "-wal").exists()
+
+
+def test_derived_only_dry_run_changes_nothing(drive, capsys):
+    _populate(drive)
+    assert drive.index("--no-body") == 0
+    h = file_hash(drive.db)
+    capsys.readouterr()
+    assert build_index.main(["--config", str(drive.cfg_path), "--db", str(drive.db),
+                             "--derived-only", "--dry-run"]) == 0
+    assert file_hash(drive.db) == h
+    info = json.loads(capsys.readouterr().out)
+    assert info["dry_run"] is True and info["documents"] == 60 and "topic_docs" in info
+    # 지금 붙어 있는 태그 수도 보여 준다 (WAL 로 남은 옛 카탈로그에서도).
+    con = sqlite3.connect(str(drive.db))
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("UPDATE documents SET topics = '1:30' WHERE id IN (SELECT id FROM documents LIMIT 7)")
+    con.commit()
+    con.close()
+    assert build_index.main(["--config", str(drive.cfg_path), "--db", str(drive.db),
+                             "--derived-only", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["topic_docs_before"] == 7

@@ -221,7 +221,11 @@ def main() -> None:
                     help="OCR 이 나쁜 구간(SKIP_STRATA)의 문서를 태그 대상에서 뺀다 (비교용)")
     args = ap.parse_args()
 
-    groups = compile_groups(search_keys.load_aliases(ALIASES))
+    aliases = search_keys.load_aliases(ALIASES)
+    for head in search_keys.duplicate_heads(aliases):
+        print(f"[warn] aliases.tsv: 첫 표기 '{head}' 가 두 줄에 있다 — 태그는 뒤의 줄에만 붙는다",
+              file=sys.stderr)
+    groups = compile_groups(aliases)
     t0 = time.time()
     if args.select_only:
         rows, quality = load_counts(COUNTS_OUT, groups)

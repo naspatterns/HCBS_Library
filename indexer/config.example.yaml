@@ -56,8 +56,6 @@ bundle_category_folders:
 
 max_body_chars: 200000
 soft_delete: true
-max_extract_mb: 50
-extract_timeout_sec: 90
 
 # ----- OCR agent (Phase 2) ----------------------------------------------
 ocr:
@@ -87,6 +85,5 @@ ocr:
 
   crossref_enabled: true
   crossref_email: ""
-  crossref_min_title_chars: 12
 
   max_body_chars: 1000000
