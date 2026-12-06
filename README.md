@@ -30,14 +30,15 @@ HCBS_Library/
 ├── data/
 │   └── catalog.sqlite     # 빌드 산출물 (커밋되어 GitHub Pages로 배포됨, 본문 제외)
 ├── web/                   # 화면 (index.html, app.js, config.js, style.css, lib/)
-└── README.md
+├── README.md
+└── HANDOFF.md             # 다른 컴퓨터·다음 단계로 넘길 때 읽는 문서 (상태, 결정, 남은 일)
 ```
 
 ## 인덱싱 대상 폴더 (`indexer/config.yaml`)
 
 `drive_root`(Drive for Desktop의 `내 드라이브`) 아래 `library_root`에 적은 도서관 폴더(`호불연도서관[HCBS_LIBRARY]`)의 **바로 아래 폴더를 모두** 색인한다. 도서관 폴더에 폴더를 추가하면 다음 재색인 때 자동으로 포함되므로 설정을 고칠 필요가 없다 (도서관 폴더 바로 아래에 낱개로 둔 파일은 색인하지 않는다). 도서관 밖의 폴더를 더하려면 `include_folders`에 적는다. 현재 구성과 폴더별 건수는 `python tools/doctor.py --count`로 본다.
 
-색인 대상은 현재 PDF뿐이다 (`file_extensions`).
+색인 대상 형식은 `file_extensions`에 적는다. PDF만 OCR·본문 대상이고, 나머지(DjVu, EPUB, Word, 한글, 압축 파일 등)는 파일 이름·폴더로만 찾는다.
 
 문서는 **Drive 파일 ID**로 식별하므로, Drive 안에서 옮기거나 이름을 바꾼 파일은 OCR 결과를 그대로 유지한 채 경로만 갱신된다. 지우고 다시 올리거나 사본으로 바꾼 파일은 ID가 바뀌어 새 문서로 잡힌다. 이때는 `tools/migrate_sidecars.py`가 파일명과 크기가 같은 것끼리 짝지어 기존 OCR 결과를 새 ID로 옮겨 준다.
 
