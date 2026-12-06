@@ -16,21 +16,26 @@
 <!-- accounts.google.com/gsi: "Google로 로그인" 버튼 (본문 검색용).
      connect-src https: — 본문 검색 서버 주소는 config.js에서 정하므로 호스트를 고정하지 않는다. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self';">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261206i">
 </head>
 <body>
 <a href="#q" class="skip-link">검색으로 건너뛰기</a>
 <header>
-  <div>
-    <h1>HCBS Online Library</h1>
-    <p class="sub">호남불교문화연구소 공동 자료 검색</p>
+  <div class="header-inner">
+    <div class="brand">
+      <img class="brand-mark" src="apple-touch-icon.png" alt="" width="40" height="40">
+      <div>
+        <h1>HCBS Online Library</h1>
+        <p class="sub">호남불교문화연구소 공동 자료 검색</p>
+      </div>
+    </div>
+    <button id="theme-toggle" class="theme-toggle" aria-label="테마 전환">시스템</button>
   </div>
-  <button id="theme-toggle" class="theme-toggle" aria-label="테마 전환">&#x1F4BB; 시스템</button>
 </header>
 
 <main>
   <aside class="notice">
-    <span class="notice-icon">&#128274;</span>
+    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
     <p>자료 검색은 누구나 이용하실 수 있습니다. 원문 열람 및 다운로드는 호남불교문화연구소 등록 회원에게만 제공됩니다.</p>
   </aside>
 
@@ -51,12 +56,8 @@
   </section>
 
   <section class="filters hidden" id="filters">
-    <label>폴더
-      <select id="folder"><option value="">전체</option></select>
-    </label>
-    <label>형식
-      <select id="kind"><option value="">전체</option></select>
-    </label>
+    <select id="folder" aria-label="폴더"><option value="">폴더: 전체</option></select>
+    <select id="kind" aria-label="형식"><option value="">형식: 전체</option></select>
   </section>
 
   <details class="search-help" id="search-help">
@@ -89,6 +90,6 @@
 
 <script src="lib/sql-wasm.js" integrity="sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu"></script>
 <script src="config.js"></script>
-<script src="app.js" integrity="sha384-kCLO4m+9BEzM1XzlUEywZPAyOQodyoaKYxBmmCDwkqCmbkEs8W7wWv/O3QBJaauI"></script>
+<script src="app.js" integrity="sha384-Y7tKYFWg//H0tAUkhJ+AApZ4u/v1LvefnUmNKdha9bl4ZC2SCpOP2vpS9oWg27p5"></script>
 </body>
 </html>

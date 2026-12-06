@@ -188,7 +188,13 @@ async function showSignIn(denied) {
 // JS controls data-theme attribute on <html>. CSS only defines :root (light) + [data-theme="dark"].
 
 const THEME_KEY = "hcbs-theme";
-const THEME_LABELS = { light: "\u2600\uFE0F \uB77C\uC774\uD2B8", dark: "\uD83C\uDF19 \uB2E4\uD06C", auto: "\uD83D\uDCBB \uC2DC\uC2A4\uD15C" };
+const THEME_LABELS = { light: "\uB77C\uC774\uD2B8", dark: "\uB2E4\uD06C", auto: "\uC2DC\uC2A4\uD15C" };
+// Line icons in the text colour instead of emoji, which every device draws differently.
+const THEME_ICONS = {
+  light: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/>',
+  dark: '<path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/>',
+  auto: '<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4M8 11v3"/>'
+};
 const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
 function resolveTheme(pref) {
@@ -199,7 +205,11 @@ function applyTheme() {
   var pref = localStorage.getItem(THEME_KEY) || "auto";
   document.documentElement.setAttribute("data-theme", resolveTheme(pref));
   var btn = document.getElementById("theme-toggle");
-  if (btn) btn.textContent = THEME_LABELS[pref] || THEME_LABELS.auto;
+  if (btn) {
+    var key = THEME_LABELS[pref] ? pref : "auto";
+    btn.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">' + THEME_ICONS[key] + '</svg>' +
+      THEME_LABELS[key];
+  }
 }
 
 function cycleTheme() {
@@ -411,7 +421,17 @@ function showBodyDisabledNotice() {
   resultsEl.innerHTML = "";
 }
 
+// The lines above the results that explain a search ("함께 검색 …", "본문에서
+// 자주 언급한 자료 …") belong to that search only.
+function clearNotes() {
+  ["alias-note", "topic-note"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.remove();
+  });
+}
+
 function showWelcome() {
+  clearNotes();
   if (mode === "body" && !BODY_SEARCH_ENABLED) {
     showBodyDisabledNotice();
     return;
@@ -438,6 +458,26 @@ function showWelcome() {
     );
   }
   resultsEl.innerHTML = "";
+  if (mode === "meta") renderExamples();
+}
+
+// A blank first screen says nothing: offer a few searches that show what
+// the box understands. They go away with the first results.
+const EXAMPLES = ["nagarjuna 1990", "\u4E2D\u8AD6", "\uAD6C\uC0AC\uB860", "\uC800\uC790:kano", "\uD3F4\uB354:\u5199\u672C"];
+
+function renderExamples() {
+  var box = document.createElement("div");
+  box.className = "examples";
+  box.appendChild(document.createTextNode("\uC608:"));
+  EXAMPLES.forEach(function (q) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "example";
+    b.textContent = q;
+    b.addEventListener("click", function () { qEl.value = q; runSearch(); });
+    box.appendChild(b);
+  });
+  resultsEl.appendChild(box);
 }
 
 // ---- Autocomplete ----
@@ -1408,8 +1448,8 @@ function renderMore() {
       var rule = document.createElement("div");
       rule.className = "results-divider";
       rule.setAttribute("role", "separator");
-      rule.innerHTML = '<span class="results-divider-text">여기부터는 본문에서 자주 언급한 자료 ' +
-        lastTopic.size.toLocaleString() + '건<small>파일 이름에는 없지만 OCR 본문에 자주 나옵니다</small></span>';
+      rule.innerHTML = '<span class="results-divider-text">여기부터는 본문에서 자주 언급한 자료 <b>' +
+        lastTopic.size.toLocaleString() + '건</b><small>파일 이름에는 없지만 OCR 본문에 자주 나옵니다</small></span>';
       resultsEl.appendChild(rule);
     }
     var card = document.createElement("article");
@@ -1500,8 +1540,7 @@ function renderBrowse() {
   var path = browsePathFromHash() || "";
   var node = tree[path];
   if (!node) { path = ""; node = tree[""]; }
-  var old = document.getElementById("alias-note");
-  if (old) old.remove();
+  clearNotes();
 
   // Breadcrumb in the status line.
   statusEl.textContent = "";
